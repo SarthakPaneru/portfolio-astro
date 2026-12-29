@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { runCleanup } from '../../src/cleanup.ts';
 import type { Note, NoteSummary } from '../../src/types.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
 
@@ -8,7 +7,7 @@ beforeEach(resetDatabase);
 
 const draft = (overrides = {}) => ({ title: 'Secret plan', body: 'body text', tags: [], ...overrides });
 const create = (browser: Browser, overrides = {}) =>
-  browser.json<Note>('/api/notes', { method: 'POST', body: draft(overrides) });
+  browser.json<Note>('/api/notes', { method: 'POST', body: { id: crypto.randomUUID(), ...draft(overrides) } });
 const titles = async (browser: Browser, query = '') =>
   (await browser.json<NoteSummary[]>(`/api/notes${query}`)).map((note) => note.title);
 
@@ -20,7 +19,7 @@ const ROUTES: [string, string][] = [
   ['GET', '/api/sync/load'],
   ['GET', '/api/notes/ID'],
   ['GET', `/images/${'a'.repeat(40)}.png`],
-  ['GET', '/api/sync/save/images'],
+  ['GET', '/api/sync/save'],
   ['POST', '/api/images'],
   ['POST', `/api/sync/save/images/${'a'.repeat(40)}`],
   ['POST', `/api/sync/load/images/${'a'.repeat(40)}`],
@@ -33,6 +32,8 @@ const ROUTES: [string, string][] = [
   ['PATCH', '/api/notes/ID'],
   ['DELETE', '/api/notes/ID'],
   ['POST', '/api/notes/ID/restore'],
+  ['DELETE', '/api/trash'],
+  ['DELETE', '/api/trash/ID'],
   ['POST', '/api/sync/save'],
   ['POST', '/api/sync/load'],
   ['POST', '/api/logout'],
@@ -140,6 +141,22 @@ describe('notes', () => {
     expect(await conflict.json()).toMatchObject({ current: { body: 'laptop', version: 2 } });
   });
 
+  it('creates a note once, even if the request is repeated', async () => {
+    const browser = await signedInBrowser();
+    const id = crypto.randomUUID();
+    const post = (body: object) => browser.request('/api/notes', { method: 'POST', body: { id, ...body } });
+    expect((await post(draft())).status).toBe(201);
+    expect((await post(draft())).status).toBe(201); // the first response was lost
+    expect((await post(draft({ body: 'different' }))).status).toBe(409);
+    expect(await titles(browser)).toEqual(['Secret plan']);
+
+    await env.DB.prepare("UPDATE notes SET owner_subject = 'someone-else'").run();
+    const other = await post(draft());
+    expect(other.status).toBe(404);
+    expect(await other.text()).not.toContain('Secret plan');
+    expect((await browser.request('/api/notes', { method: 'POST', body: { ...draft(), id: '../x' } })).status).toBe(400);
+  });
+
   it.each([
     ['no title', draft({ title: '  ' })],
     ['a long title', draft({ title: 'x'.repeat(201) })],
@@ -192,23 +209,26 @@ describe('notes', () => {
     expect(await titles(browser)).toEqual(['Secret plan']);
   });
 
-  it('keeps deleted notes in the trash for 30 days', async () => {
-    let browser = await signedInBrowser();
-    const { id } = await create(browser);
-    expect((await browser.request(`/api/notes/${id}`, { method: 'DELETE' })).status).toBe(204);
-    expect(await titles(browser)).toEqual([]);
+  it('keeps deleted notes in the trash until they are restored or deleted forever', async () => {
+    const browser = await signedInBrowser();
+    const [first, second, active] = [await create(browser), await create(browser, { title: 'Second' }), await create(browser, { title: 'Active' })];
+    const remove = (path: string) => browser.request(path, { method: 'DELETE' });
+    expect((await remove(`/api/notes/${first.id}`)).status).toBe(204);
     expect(await titles(browser, '?view=trash')).toEqual(['Secret plan']);
-    expect((await browser.request(`/api/notes/${id}`, { method: 'PUT', body: draft({ version: 1 }) })).status).toBe(404);
+    expect((await browser.request(`/api/notes/${first.id}`, { method: 'PUT', body: draft({ version: 1 }) })).status).toBe(404);
+    expect((await browser.request(`/api/notes/${first.id}/restore`, { method: 'POST' })).status).toBe(204);
 
-    const day = 24 * 60 * 60_000;
-    await runCleanup(env, Date.now() + 29 * day); // also ends every session
-    browser = await signedInBrowser();
-    expect((await browser.request(`/api/notes/${id}/restore`, { method: 'POST' })).status).toBe(204);
-    expect(await titles(browser)).toEqual(['Secret plan']);
+    expect((await remove(`/api/trash/${active.id}`)).status).toBe(404); // only from the trash
+    await remove(`/api/notes/${first.id}`);
+    await remove(`/api/notes/${second.id}`);
+    expect((await remove(`/api/trash/${first.id}`)).status).toBe(204);
+    expect(await titles(browser, '?view=trash')).toEqual(['Second']);
 
-    await browser.request(`/api/notes/${id}`, { method: 'DELETE' });
-    await runCleanup(env, Date.now() + 31 * day);
-    browser = await signedInBrowser();
+    await env.DB.prepare("INSERT INTO notes (id, owner_subject, title, created_at, updated_at, deleted_at) VALUES ('x', 'someone-else', 'Theirs', 1, 1, 1)").run();
+    expect((await remove('/api/trash/x')).status).toBe(404);
+    expect((await remove('/api/trash')).status).toBe(204);
     expect(await titles(browser, '?view=trash')).toEqual([]);
+    expect(await titles(browser)).toEqual(['Active']);
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM notes WHERE id = 'x'").first('n')).toBe(1);
   });
 });

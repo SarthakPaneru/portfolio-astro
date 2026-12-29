@@ -19,11 +19,13 @@ type Props = {
   onFlags: (flags: { pinned?: boolean; archived?: boolean }) => void;
   onTrash: () => void;
   onRestore: () => void;
+  onDeleteForever: () => void;
 };
 
-export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, onRestore }: Props) {
+export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, onRestore, onDeleteForever }: Props) {
   const { draft, state, edit, flush, resolveConflict } = useAutosave(note, onSaved);
   const trashed = note.deletedAt !== null;
+  const isNew = note.version === 0; // not stored yet
   const [mode, setMode] = useState<Mode>(note.body === '' && !trashed ? 'rich' : 'read');
   const [onlyMarkdown, setOnlyMarkdown] = useState(false);
 
@@ -42,7 +44,12 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           ← Notes
         </button>
         {trashed ? (
-          <button onClick={onRestore}>Restore</button>
+          <>
+            <button onClick={onRestore}>Restore</button>
+            <button className="danger" onClick={onDeleteForever}>
+              Delete forever
+            </button>
+          </>
         ) : (
           <>
             {mode === 'read' || mode === 'publish' ? (
@@ -55,22 +62,26 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
                 </button>
               </>
             )}
-            {mode !== 'publish' && (
+            {!isNew && mode !== 'publish' && (
               <button onClick={async () => (await flush()) && setMode('publish')}>{note.blog ? 'Blog post' : 'Publish to blog'}</button>
             )}
-            <button onClick={() => onFlags({ pinned: !note.pinned })}>{note.pinned ? 'Unpin' : 'Pin'}</button>
-            <button onClick={() => onFlags({ archived: note.archivedAt === null })}>
-              {note.archivedAt === null ? 'Archive' : 'Unarchive'}
-            </button>
+            {!isNew && (
+              <>
+                <button onClick={() => onFlags({ pinned: !note.pinned })}>{note.pinned ? 'Unpin' : 'Pin'}</button>
+                <button onClick={() => onFlags({ archived: note.archivedAt === null })}>
+                  {note.archivedAt === null ? 'Archive' : 'Unarchive'}
+                </button>
+              </>
+            )}
             <button className="danger" onClick={onTrash}>
-              Delete
+              {isNew ? 'Discard' : 'Delete'}
             </button>
           </>
         )}
-        <SaveStatus state={state} />
+        {isNew && state.kind === 'saved' ? <span className="status">Not saved until you write something</span> : <SaveStatus state={state} />}
       </div>
 
-      {trashed && <p className="notice">This note is in the trash. It is deleted for good 30 days after you removed it.</p>}
+      {trashed && <p className="notice">This note is in the trash. It stays here until you restore it or delete it forever.</p>}
       {state.kind === 'failed' && (
         <p className="notice error" role="alert">
           {state.message} Your text is still here, but not saved.{' '}
@@ -123,6 +134,8 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           <input
             className="title"
             aria-label="Title"
+            placeholder="Title"
+            autoFocus={isNew}
             value={draft.title}
             maxLength={200}
             onChange={(e) => edit({ title: e.target.value })}
@@ -145,7 +158,7 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           )}
         </>
       ) : (
-        <NoteView title={draft.title} body={draft.body} />
+        <NoteView title={draft.title || note.title} body={draft.body} />
       )}
     </article>
   );

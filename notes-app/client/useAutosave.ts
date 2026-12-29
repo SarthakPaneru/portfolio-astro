@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Note } from './api.ts';
+import { isBlank, titleFor } from './plainText.ts';
 
 export type Draft = { title: string; body: string; tags: string };
 export type SaveState =
@@ -26,9 +27,12 @@ export function useAutosave(note: Note, onSaved: (note: Note) => void) {
   const saveAll = useCallback(async (): Promise<boolean> => {
     while (!isSame(latest.current, saved.current)) {
       const sending = latest.current;
+      const isNew = version.current === 0;
+      if (isNew && isBlank(sending)) break; // a note exists only once something is written in it
       setState({ kind: 'saving' });
       try {
-        const result = await api.save(note.id, version.current, { ...sending, tags: sending.tags.split(',') });
+        const content = { title: titleFor(sending), body: sending.body, tags: sending.tags.split(',') };
+        const result = await (isNew ? api.create(note.id, content) : api.save(note.id, version.current, content));
         version.current = result.version;
         saved.current = sending;
         onSaved(result);

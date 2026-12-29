@@ -19,7 +19,7 @@ async function setup() {
   return { site, browser: await signedInBrowser(site.fetcher) };
 }
 const create = (browser: Browser, body = 'secret words') =>
-  browser.json<Note>('/api/notes', { method: 'POST', body: { title: 'My note', body, tags: ['private-tag'] } });
+  browser.json<Note>('/api/notes', { method: 'POST', body: { id: crypto.randomUUID(), title: 'My note', body, tags: ['private-tag'] } });
 const post = (overrides = {}) => ({ slug: 'my-post', title: 'My post', description: 'About it', tags: ['linux'], body: 'public words', ...overrides });
 const publish = (browser: Browser, note: Note, overrides = {}) =>
   browser.request(`/api/notes/${note.id}/blog`, { method: 'PUT', body: { ...post(overrides), noteUpdatedAt: note.updatedAt } });
@@ -128,7 +128,8 @@ describe('publishing', () => {
     const [note, plain] = [await create(browser), await create(browser)];
     await publish(browser, note);
     const { blog } = await get(browser, note);
-    await browser.request('/api/sync/save', { method: 'POST' });
+    const saving = await browser.json('/api/sync/save');
+    await browser.request(`/api/sync/save?commit=${saving.commit}`, { method: 'POST' });
     expect(String(backup.files.get(`notes/${plain.id}.md`))).not.toContain('blog:');
 
     await env.DB.batch([env.DB.prepare('DELETE FROM notes'), env.DB.prepare('DELETE FROM sync_state')]);

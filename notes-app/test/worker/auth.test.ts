@@ -1,7 +1,6 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_IDLE_MS, SESSION_MAX_MS } from '../../src/auth.ts';
-import { runCleanup } from '../../src/cleanup.ts';
 import { Browser, fakeGoogle, ORIGIN, OWNER, resetDatabase, signedInBrowser } from './helpers.ts';
 
 beforeEach(resetDatabase);
@@ -116,8 +115,8 @@ describe('sessions', () => {
     vi.setSystemTime(start + SESSION_MAX_MS + 60_000);
     expect((await busy.request('/api/session')).status).toBe(401);
 
-    await runCleanup(env);
-    expect(await count('sessions')).toBe(0);
+    await signedInBrowser(); // signing in clears out the old ones
+    expect(await count('sessions')).toBe(1);
   });
 
   it('end on logout, here or everywhere', async () => {

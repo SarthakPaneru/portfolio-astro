@@ -4,7 +4,7 @@ import { imageId } from './image-rules.ts';
 import { imageName, readImage, storeImage } from './images.ts';
 import { parseNote, serializeNote, type NoteFile } from './note-file.ts';
 import { toNote, type NoteRow } from './notes.ts';
-import type { LoadPlan, SyncStatus } from './types.ts';
+import type { LoadPlan, SavePlan, SyncStatus } from './types.ts';
 
 // Syncing only ever runs when the owner presses a button. Nothing here is scheduled.
 
@@ -35,15 +35,6 @@ const isShown = (rows: NoteRow[], imageId: string) => rows.some((row) => row.bod
 
 // Images travel one per request, because the free plan limits the CPU time and subrequests of each one.
 
-/** Ids of the images that must be uploaded before `saveToGitHub`. */
-export async function imagesToUpload(env: Env, fetcher: Fetcher, owner: string): Promise<string[]> {
-  const repo = await Repo.open(backupRepo(env), fetcher);
-  const notes = kept(await readRows(env, owner));
-  return (await listImages(env, owner))
-    .filter((image) => !repo.files.has(IMAGES + imageName(image)) && isShown(notes, image.id))
-    .map(({ id }) => id);
-}
-
 export async function uploadImage(env: Env, fetcher: Fetcher, owner: string, id: string): Promise<void> {
   const image = await readImage(env, owner, id);
   if (!image) throw new SyncError('That image no longer exists. Try again.');
@@ -56,48 +47,21 @@ export async function downloadImage(env: Env, fetcher: Fetcher, owner: string, i
   await storeImage(env, owner, bytes);
 }
 
+/** Says what saving would do, without changing anything. `images` must be uploaded before `saveToGitHub`. */
+export async function planSave(env: Env, fetcher: Fetcher, owner: string): Promise<SavePlan> {
+  return (await prepareSave(env, fetcher, owner)).plan;
+}
+
 /** Makes the repo match the app, in one commit. Includes archived notes. Deleted ones leave the repo at once. */
-export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, overwrite: boolean): Promise<void> {
+export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, expectedCommit: string): Promise<void> {
   const now = Date.now();
-  const repo = await Repo.open(backupRepo(env), fetcher);
   // 2 means "being saved". An edit made meanwhile sets it back to 1, so it still counts as unsaved afterwards.
   await env.DB.prepare('UPDATE notes SET unsynced = 2 WHERE owner_subject = ? AND unsynced = 1').bind(owner).run();
 
-  const rows = await readRows(env, owner);
-  const removed = new Set([...repo.files.keys()].filter(isNoteFile));
-  if (rows.length === 0 && removed.size > 0) {
-    throw new SyncError('The app has no notes but GitHub does. Load from GitHub first; nothing was changed.');
-  }
-  const notes = kept(rows);
-  const changes: FileChange[] = [];
-  for (const row of notes) {
-    const path = pathOf(row.id);
-    const content = serializeNote(toNote(row));
-    if (repo.files.get(path) !== (await gitBlobSha(content))) changes.push({ path, content });
-    removed.delete(path);
-  }
-  for (const path of removed) changes.push({ path, sha: null });
-
-  for (const image of await listImages(env, owner)) {
-    const path = IMAGES + imageName(image);
-    // Already uploaded; the id is its SHA.
-    if (!repo.files.has(path) && isShown(notes, image.id)) changes.push({ path, sha: image.id });
-  }
-  // Decided by the notes, not by the images in the app, so an interrupted load cannot delete one still in use.
-  for (const path of repo.files.keys()) {
-    const id = imageIdAt(path);
-    if (id && !isShown(notes, id)) changes.push({ path, sha: null });
-  }
-
-  let commit = repo.head;
-  if (changes.length > 0) {
-    const lastCommit = await env.DB.prepare('SELECT last_commit FROM sync_state WHERE id = 1').first<string>('last_commit');
-    const hasNotes = [...repo.files.keys()].some(isNoteFile);
-    if (hasNotes && repo.head !== lastCommit && !overwrite) {
-      throw new SyncError('GitHub has changes that were not made by this app.', true);
-    }
-    commit = await repo.commit(`Save notes (${changes.length} files changed)`, changes);
-  }
+  const { repo, changes } = await prepareSave(env, fetcher, owner);
+  if (repo.head !== expectedCommit) throw new SyncError('GitHub changed since you checked. Try again.', true);
+  const commit =
+    changes.length > 0 ? await repo.commit(`Save notes (${changes.length} files changed)`, changes) : repo.head;
 
   await env.DB.batch([
     env.DB.prepare('UPDATE notes SET unsynced = 0 WHERE owner_subject = ? AND unsynced = 2').bind(owner),
@@ -106,6 +70,63 @@ export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, ov
        ON CONFLICT (id) DO UPDATE SET last_commit = ?1, last_saved_at = ?2`,
     ).bind(commit, now),
   ]);
+}
+
+async function prepareSave(env: Env, fetcher: Fetcher, owner: string) {
+  const repo = await Repo.open(backupRepo(env), fetcher);
+  const rows = await readRows(env, owner);
+  const stored = [...repo.files.keys()].filter(isNoteFile);
+  if (rows.length === 0 && stored.length > 0) {
+    throw new SyncError('The app has no notes but GitHub does. Load from GitHub first; nothing was changed.');
+  }
+
+  const plan: SavePlan = { commit: repo.head, added: [], updated: [], removed: [], images: [], changedElsewhere: false };
+  const changes: FileChange[] = [];
+  const notes = kept(rows);
+  for (const row of notes) {
+    const path = pathOf(row.id);
+    const content = serializeNote(toNote(row));
+    if (repo.files.get(path) === (await gitBlobSha(content))) continue;
+    changes.push({ path, content });
+    (repo.files.has(path) ? plan.updated : plan.added).push(row.title);
+  }
+
+  const wanted = new Set(notes.map((row) => pathOf(row.id)));
+  const removed = stored.filter((path) => !wanted.has(path));
+  changes.push(...removed.map((path) => ({ path, sha: null })));
+  const trashed = new Map(rows.map((row) => [pathOf(row.id), row.title]));
+  // A note the app has never seen may be new, for example pushed from a laptop. Read its title for the warning.
+  const texts = await repo.read(removed.filter((path) => !trashed.has(path)).map((path) => repo.files.get(path)!));
+  plan.removed = removed.map((path) => {
+    const title = trashed.get(path);
+    return title === undefined
+      ? { title: titleOf(texts.get(repo.files.get(path)!)!) ?? path, onlyOnGitHub: true }
+      : { title, onlyOnGitHub: false };
+  });
+
+  for (const image of await listImages(env, owner)) {
+    const path = IMAGES + imageName(image);
+    if (repo.files.has(path) || !isShown(notes, image.id)) continue;
+    changes.push({ path, sha: image.id }); // the id is the SHA it gets when uploaded
+    plan.images.push(image.id);
+  }
+  // Decided by the notes, not by the images in the app, so an interrupted load cannot delete one still in use.
+  for (const path of repo.files.keys()) {
+    const id = imageIdAt(path);
+    if (id && !isShown(notes, id)) changes.push({ path, sha: null });
+  }
+
+  const lastCommit = await env.DB.prepare('SELECT last_commit FROM sync_state WHERE id = 1').first<string>('last_commit');
+  plan.changedElsewhere = stored.length > 0 && repo.head !== lastCommit && changes.length > 0;
+  return { repo, changes, plan };
+}
+
+function titleOf(text: string): string | null {
+  try {
+    return parseNote(text).title;
+  } catch {
+    return null;
+  }
 }
 
 /** Says what loading would do, without changing anything. */

@@ -46,11 +46,9 @@
 			}
 		}
 	],
-	// Daily: purge old trash and expired sessions. GitHub sync is never scheduled.
+	// Nothing is scheduled. The empty list also removes the daily job that earlier versions had.
 	"triggers": {
-		"crons": [
-			"17 20 * * *"
-		]
+		"crons": []
 	},
 	"vars": {
 		"APP_ORIGIN": "https://notes.sarthakpaneru.com.np",

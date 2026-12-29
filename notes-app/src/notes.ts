@@ -124,16 +124,20 @@ export class NoteStore {
     return row && toNote(row);
   }
 
-  async create(content: NoteContent): Promise<Note> {
+  /**
+   * Creates a note under an id chosen by the browser, so repeating a request whose answer was lost cannot create it
+   * twice. Null if the id belongs to something this owner cannot see.
+   */
+  async create(id: string, content: NoteContent): Promise<{ note: Note; conflict: boolean } | null> {
     const now = Date.now();
     const row = await this.db
       .prepare(
         `INSERT INTO notes (id, owner_subject, title, body, tags, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${COLUMNS}`,
+         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
       )
-      .bind(crypto.randomUUID(), this.owner, content.title, content.body, JSON.stringify(content.tags), now, now)
+      .bind(id, this.owner, content.title, content.body, JSON.stringify(content.tags), now, now)
       .first<NoteRow>();
-    return toNote(row!);
+    return row ? { note: toNote(row), conflict: false } : this.compare(id, content);
   }
 
   /** Saves only if nobody changed the note since `version`; otherwise returns the stored note as a conflict. */
@@ -145,8 +149,10 @@ export class NoteStore {
       )
       .bind(content.title, content.body, JSON.stringify(content.tags), Date.now(), id, this.owner, version)
       .first<NoteRow>();
-    if (row) return { note: toNote(row), conflict: false };
+    return row ? { note: toNote(row), conflict: false } : this.compare(id, content);
+  }
 
+  private async compare(id: string, content: NoteContent): Promise<{ note: Note; conflict: boolean } | null> {
     const stored = await this.get(id);
     if (!stored || stored.deletedAt !== null) return null;
     // A retry after a lost response finds its own text already saved. That is not a conflict.

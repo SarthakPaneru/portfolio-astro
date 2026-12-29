@@ -1,7 +1,7 @@
 import type { BlogPost } from '../src/blog-post.ts';
-import type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View } from '../src/types.ts';
+import type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SavePlan, SyncStatus, View } from '../src/types.ts';
 
-export type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View };
+export type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SavePlan, SyncStatus, View };
 
 export class ApiError extends Error {
   /** 0 when the server could not be reached. */
@@ -41,10 +41,12 @@ export const api = {
     call<NoteSummary[]>('GET', `/notes?${new URLSearchParams({ view, q: search, tag })}`),
   tags: () => call<{ name: string; count: number }[]>('GET', '/tags'),
   get: (id: string) => call<Note>('GET', `/notes/${id}`),
-  create: (content: NoteContent) => call<Note>('POST', '/notes', content),
+  create: (id: string, content: NoteContent) => call<Note>('POST', '/notes', { id, ...content }),
   save: (id: string, version: number, content: NoteContent) => call<Note>('PUT', `/notes/${id}`, { version, ...content }),
   setFlags: (id: string, flags: { pinned?: boolean; archived?: boolean }) => call<Note>('PATCH', `/notes/${id}`, flags),
   trash: (id: string) => call<void>('DELETE', `/notes/${id}`),
+  deleteForever: (id: string) => call<void>('DELETE', `/trash/${id}`),
+  emptyTrash: () => call<void>('DELETE', '/trash'),
   restore: (id: string) => call<void>('POST', `/notes/${id}/restore`),
   uploadImage: (image: Blob) => call<{ name: string }>('POST', '/images', image),
   blogPosts: () => call<BlogFile[]>('GET', '/blog'),
@@ -53,10 +55,10 @@ export const api = {
     call<Note>('PUT', `/notes/${id}/blog`, { ...post, noteUpdatedAt }),
   unpublish: (slug: string) => call<void>('DELETE', `/blog/${slug}`),
   syncStatus: () => call<SyncStatus>('GET', '/sync'),
-  imagesToSave: () => call<string[]>('GET', '/sync/save/images'),
+  planSave: () => call<SavePlan>('GET', '/sync/save'),
   saveImage: (id: string) => call<void>('POST', `/sync/save/images/${id}`),
   loadImage: (id: string) => call<void>('POST', `/sync/load/images/${id}`),
-  saveToGitHub: (overwrite: boolean) => call<void>('POST', `/sync/save?overwrite=${overwrite}`),
+  saveToGitHub: (commit: string) => call<void>('POST', `/sync/save?commit=${commit}`),
   planLoad: () => call<LoadPlan>('GET', '/sync/load'),
   loadFromGitHub: (commit: string) => call<void>('POST', `/sync/load?commit=${commit}`),
 };

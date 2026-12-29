@@ -119,6 +119,8 @@ async function isOwner(env: Env, claims: oauth.IDToken): Promise<boolean> {
 export async function createSession(c: Ctx, subject: string, email: string): Promise<void> {
   const token = oauth.generateRandomState(); // 256 random bits
   const now = Date.now();
+  // Signing in is also when old sessions are cleared out.
+  await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?').bind(now, now - SESSION_IDLE_MS).run();
   await c.env.DB.prepare(
     'INSERT INTO sessions (token_hash, owner_subject, email, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
   )
