@@ -2,9 +2,10 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { endSession, finishLogin, readSession, startLogin, type Fetcher, type LoginError, type Session } from './auth.ts';
 import { SyncError } from './github.ts';
+import { ImageError, imageId, readImage, storeImage } from './images.ts';
 import { isView, NoteStore, parseContent } from './notes.ts';
 import { appPage, loginPage } from './pages.ts';
-import { loadFromGitHub, planLoad, saveToGitHub, syncStatus } from './sync.ts';
+import { downloadImage, imagesToUpload, loadFromGitHub, planLoad, saveToGitHub, syncStatus, uploadImage } from './sync.ts';
 
 type AppEnv = { Bindings: Env; Variables: { session: Session } };
 
@@ -49,6 +50,7 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
       console.warn('sync failed:', err.message);
       return c.json({ error: err.message }, err.repoChanged ? 409 : 502);
     }
+    if (err instanceof ImageError) return c.json({ error: err.message }, err.status);
     // The name only: database errors can quote the values that caused them.
     console.error('unhandled error', c.req.method, c.req.path, err.name);
     return c.json({ error: 'Something went wrong.' }, 500);
@@ -77,9 +79,9 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     return c.redirect(error ? loginError(error) : '/');
   });
 
-  // --- API: every route below needs a same-origin request and a valid owner session ---
+  // --- API and images: every route below needs a same-origin request and a valid owner session ---
 
-  app.use('/api/*', async (c, next) => {
+  const requireOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
     const { success } = await c.env.API_LIMITER.limit({ key: clientIp(c.req.raw) });
     if (!success) return c.json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
 
@@ -94,9 +96,11 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     if (!session) return c.json({ error: 'Your session has expired. Sign in again.' }, 401);
     c.set('session', session);
     await next();
-  });
+  };
+  app.use('/api/*', requireOwner);
+  app.use('/images/*', requireOwner);
   // 200,000 characters of Devanagari is about 600 KB; JSON escaping can add more.
-  app.use('/api/*', bodyLimit({ maxSize: 1_500_000, onError: (c) => c.json({ error: 'The note is too large.' }, 413) }));
+  app.use('/api/*', bodyLimit({ maxSize: 1_500_000, onError: (c) => c.json({ error: 'That is too large to save.' }, 413) }));
 
   app.get('/api/session', (c) => {
     const { email, expiresAt } = c.get('session');
@@ -159,13 +163,33 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     (await store(c).restore(c.req.param('id'))) ? c.body(null, 204) : c.json(missing, 404),
   );
 
+  app.post('/api/images', async (c) => {
+    const bytes = new Uint8Array(await c.req.raw.arrayBuffer());
+    return c.json({ name: await storeImage(c.env, c.get('session').subject, bytes) }, 201);
+  });
+  app.get('/images/:name', async (c) => {
+    const id = imageId(c.req.param('name'));
+    const image = id && (await readImage(c.env, c.get('session').subject, id));
+    if (!image) return c.json({ error: 'Image not found.' }, 404);
+    return c.body(Uint8Array.fromBase64(image.data), 200, { 'content-type': image.type });
+  });
+
   app.get('/api/sync', async (c) => c.json(await syncStatus(c.env, c.get('session').subject)));
+  app.get('/api/sync/save/images', async (c) => c.json(await imagesToUpload(c.env, fetcher, c.get('session').subject)));
+  app.post('/api/sync/save/images/:id', async (c) => {
+    await uploadImage(c.env, fetcher, c.get('session').subject, c.req.param('id'));
+    return c.body(null, 204);
+  });
   app.post('/api/sync/save', async (c) => {
     const overwrite = c.req.query('overwrite') === 'true';
     await saveToGitHub(c.env, fetcher, c.get('session').subject, overwrite);
     return c.body(null, 204);
   });
   app.get('/api/sync/load', async (c) => c.json(await planLoad(c.env, fetcher, c.get('session').subject)));
+  app.post('/api/sync/load/images/:id{[0-9a-f]{40}}', async (c) => {
+    await downloadImage(c.env, fetcher, c.get('session').subject, c.req.param('id'));
+    return c.body(null, 204);
+  });
   app.post('/api/sync/load', async (c) => {
     // The commit from the plan the owner approved.
     await loadFromGitHub(c.env, fetcher, c.get('session').subject, c.req.query('commit') ?? '');

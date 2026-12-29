@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_IDLE_MS, SESSION_MAX_MS } from '../src/auth.ts';
-import { runCleanup } from '../src/cleanup.ts';
+import { SESSION_IDLE_MS, SESSION_MAX_MS } from '../../src/auth.ts';
+import { runCleanup } from '../../src/cleanup.ts';
 import { Browser, fakeGoogle, ORIGIN, OWNER, resetDatabase, signedInBrowser } from './helpers.ts';
 
 beforeEach(resetDatabase);

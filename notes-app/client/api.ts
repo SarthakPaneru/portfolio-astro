@@ -16,12 +16,13 @@ export class ApiError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const isFile = body instanceof Blob;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || isFile ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined || isFile ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection.');
@@ -44,7 +45,11 @@ export const api = {
   setFlags: (id: string, flags: { pinned?: boolean; archived?: boolean }) => call<Note>('PATCH', `/notes/${id}`, flags),
   trash: (id: string) => call<void>('DELETE', `/notes/${id}`),
   restore: (id: string) => call<void>('POST', `/notes/${id}/restore`),
+  uploadImage: (image: Blob) => call<{ name: string }>('POST', '/images', image),
   syncStatus: () => call<SyncStatus>('GET', '/sync'),
+  imagesToSave: () => call<string[]>('GET', '/sync/save/images'),
+  saveImage: (id: string) => call<void>('POST', `/sync/save/images/${id}`),
+  loadImage: (id: string) => call<void>('POST', `/sync/load/images/${id}`),
   saveToGitHub: (overwrite: boolean) => call<void>('POST', `/sync/save?overwrite=${overwrite}`),
   planLoad: () => call<LoadPlan>('GET', '/sync/load'),
   loadFromGitHub: (commit: string) => call<void>('POST', `/sync/load?commit=${commit}`),

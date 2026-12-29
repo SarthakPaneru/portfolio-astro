@@ -1,6 +1,6 @@
 import { applyD1Migrations, createExecutionContext, env, type D1Migration } from 'cloudflare:test';
-import { createApp } from '../src/app.ts';
-import type { Fetcher } from '../src/auth.ts';
+import { createApp } from '../../src/app.ts';
+import type { Fetcher } from '../../src/auth.ts';
 
 export const ORIGIN = 'https://notes.test';
 export const OWNER = { sub: 'owner-sub', email: 'owner@example.com', email_verified: true };
@@ -8,7 +8,7 @@ export const OWNER = { sub: 'owner-sub', email: 'owner@example.com', email_verif
 export async function resetDatabase() {
   await applyD1Migrations(env.DB, (env as Env & { TEST_MIGRATIONS: D1Migration[] }).TEST_MIGRATIONS);
   await env.DB.batch(
-    ['owner', 'sessions', 'notes', 'sync_state'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ['owner', 'sessions', 'notes', 'images', 'sync_state'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
 }
 
@@ -35,11 +35,12 @@ export class Browser {
     const method = init.method ?? 'GET';
     const headers = new Headers({ 'cf-connecting-ip': this.ip, 'sec-fetch-site': 'same-origin' });
     if (method !== 'GET') headers.set('origin', ORIGIN);
-    if (init.body !== undefined) headers.set('content-type', 'application/json');
+    const isFile = init.body instanceof Uint8Array;
+    if (init.body !== undefined && !isFile) headers.set('content-type', 'application/json');
     if (this.cookies.size) headers.set('cookie', [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; '));
     for (const [name, value] of Object.entries(init.headers ?? {})) headers.set(name, value);
 
-    const body = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const body = isFile ? (init.body as Uint8Array<ArrayBuffer>) : init.body === undefined ? undefined : JSON.stringify(init.body);
     const request = new Request(ORIGIN + path, { method, headers, body, redirect: 'manual' });
     const response = await this.app.fetch(request, this.env, createExecutionContext());
     for (const cookie of response.headers.getSetCookie()) {

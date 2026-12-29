@@ -11,7 +11,8 @@ export class SyncError extends Error {
   }
 }
 
-export type FileChange = { path: string; content: string | null };
+/** New text, a blob uploaded earlier, or null to delete the file. */
+export type FileChange = { path: string } & ({ content: string } | { sha: string | null });
 type Blob = { text: string | null; isTruncated: boolean } | null;
 
 const HINTS: Record<number, string> = {
@@ -37,7 +38,8 @@ export class Repo {
     this.fetcher = fetcher;
   }
 
-  static async open(env: Env, fetcher: Fetcher): Promise<Repo> {
+  /** Checks access and privacy only. Use `open` to see or change files. */
+  static async connect(env: Env, fetcher: Fetcher): Promise<Repo> {
     if (!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_BACKUP_REPO) || !env.GITHUB_BACKUP_TOKEN) {
       throw new SyncError('GitHub sync is not configured.');
     }
@@ -46,7 +48,11 @@ export class Repo {
     // Checked every time, so making the repo public by mistake stops further uploads.
     const { private: isPrivate } = await repo.rest<{ private: boolean }>('GET', '');
     if (isPrivate !== true) throw new SyncError('The GitHub repository is not private. Nothing was synced.');
+    return repo;
+  }
 
+  static async open(env: Env, fetcher: Fetcher): Promise<Repo> {
+    const repo = await Repo.connect(env, fetcher);
     const ref = await repo.rest<{ object: { sha: string } }>('GET', `/git/ref/heads/${env.BACKUP_BRANCH}`);
     repo.head = ref.object.sha;
     repo.treeSha = (await repo.rest<{ tree: { sha: string } }>('GET', `/git/commits/${repo.head}`)).tree.sha;
@@ -77,21 +83,23 @@ export class Repo {
     return texts;
   }
 
-  private async readLarge(sha: string): Promise<string> {
+  private readonly readLarge = async (sha: string) => new TextDecoder().decode(await this.readBytes(sha));
+
+  async readBytes(sha: string): Promise<Uint8Array<ArrayBuffer>> {
     const { content } = await this.rest<{ content: string }>('GET', `/git/blobs/${sha}`);
-    return new TextDecoder().decode(Uint8Array.fromBase64(content));
+    return Uint8Array.fromBase64(content);
+  }
+
+  /** Uploads a file without committing it. A later `commit` can refer to it by its SHA. */
+  async upload(base64: string): Promise<void> {
+    await this.rest('POST', '/git/blobs', { content: base64, encoding: 'base64' });
   }
 
   /** Adds one commit. GitHub refuses it if the branch moved since `open`. */
   async commit(message: string, changes: FileChange[]): Promise<string> {
     const tree = await this.rest<{ sha: string }>('POST', '/git/trees', {
       base_tree: this.treeSha,
-      tree: changes.map(({ path, content }) => ({
-        path,
-        mode: '100644',
-        type: 'blob',
-        ...(content === null ? { sha: null } : { content }),
-      })),
+      tree: changes.map((change) => ({ mode: '100644', type: 'blob', ...change })),
     });
     const commit = await this.rest<{ sha: string }>('POST', '/git/commits', { message, tree: tree.sha, parents: [this.head] });
     await this.rest('PATCH', `/git/refs/heads/${this.env.BACKUP_BRANCH}`, { sha: commit.sha, force: false });
@@ -128,8 +136,8 @@ export class Repo {
 }
 
 /** The SHA git gives a file's contents, so files can be compared without downloading them. */
-export async function gitBlobSha(content: string): Promise<string> {
-  const bytes = new TextEncoder().encode(content);
+export async function gitBlobSha(content: string | Uint8Array): Promise<string> {
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
   const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
   const blob = new Uint8Array(header.length + bytes.length);
   blob.set(header);

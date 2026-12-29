@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { runCleanup } from '../src/cleanup.ts';
-import type { Note, NoteSummary } from '../src/types.ts';
+import { runCleanup } from '../../src/cleanup.ts';
+import type { Note, NoteSummary } from '../../src/types.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
 
 beforeEach(resetDatabase);
@@ -19,6 +19,11 @@ const ROUTES: [string, string][] = [
   ['GET', '/api/sync'],
   ['GET', '/api/sync/load'],
   ['GET', '/api/notes/ID'],
+  ['GET', `/images/${'a'.repeat(40)}.png`],
+  ['GET', '/api/sync/save/images'],
+  ['POST', '/api/images'],
+  ['POST', `/api/sync/save/images/${'a'.repeat(40)}`],
+  ['POST', `/api/sync/load/images/${'a'.repeat(40)}`],
   ['POST', '/api/notes'],
   ['PUT', '/api/notes/ID'],
   ['PATCH', '/api/notes/ID'],

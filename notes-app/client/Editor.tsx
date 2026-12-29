@@ -2,9 +2,13 @@ import { useImperativeHandle, useState, type Ref } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Note } from './api.ts';
+import RichText from './RichText.tsx';
+import { canEditAsRichText } from './richText.ts';
 import { useAutosave, type SaveState } from './useAutosave.ts';
 
 export type EditorHandle = { flush: () => Promise<boolean> };
+
+type Mode = 'read' | 'rich' | 'markdown';
 
 type Props = {
   ref: Ref<EditorHandle>;
@@ -18,8 +22,16 @@ type Props = {
 
 export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, onRestore }: Props) {
   const { draft, state, edit, flush, resolveConflict } = useAutosave(note, onSaved);
-  const [editing, setEditing] = useState(note.body === '');
   const trashed = note.deletedAt !== null;
+  const [mode, setMode] = useState<Mode>(note.body === '' && !trashed ? 'rich' : 'read');
+  const [onlyMarkdown, setOnlyMarkdown] = useState(false);
+
+  /** Opens the rich editor, unless it would damage something in this note. */
+  const editRichText = () => {
+    const safe = canEditAsRichText(draft.body);
+    setOnlyMarkdown(!safe);
+    setMode(safe ? 'rich' : 'markdown');
+  };
   useImperativeHandle(ref, () => ({ flush }), [flush]);
 
   return (
@@ -32,9 +44,16 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           <button onClick={onRestore}>Restore</button>
         ) : (
           <>
-            <button onClick={() => setEditing(!editing)}>
-              {editing ? 'Preview' : 'Edit'}
-            </button>
+            {mode === 'read' ? (
+              <button onClick={editRichText}>Edit</button>
+            ) : (
+              <>
+                <button onClick={() => setMode('read')}>Done</button>
+                <button onClick={mode === 'rich' ? () => setMode('markdown') : editRichText}>
+                  {mode === 'rich' ? 'Markdown' : 'Rich text'}
+                </button>
+              </>
+            )}
             <button onClick={() => onFlags({ pinned: !note.pinned })}>{note.pinned ? 'Unpin' : 'Pin'}</button>
             <button onClick={() => onFlags({ archived: note.archivedAt === null })}>
               {note.archivedAt === null ? 'Archive' : 'Unarchive'}
@@ -63,7 +82,14 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
         <div className="notice error" role="alert">
           <p>This note was changed somewhere else. Keeping one version replaces the other.</p>
           <button onClick={() => resolveConflict('mine')}>Keep what is on this screen</button>
-          <button onClick={() => resolveConflict('theirs')}>Use the other version</button>
+          <button
+            onClick={() => {
+              setMode('read'); // the open editor still holds the discarded text
+              resolveConflict('theirs');
+            }}
+          >
+            Use the other version
+          </button>
           <details>
             <summary>Show the other version</summary>
             <pre>{state.current.body}</pre>
@@ -71,7 +97,13 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
         </div>
       )}
 
-      {editing && !trashed ? (
+      {mode === 'markdown' && onlyMarkdown && (
+        <p className="notice" role="status">
+          This note uses something the rich text editor would change, such as HTML or footnotes, so it opens as Markdown.
+        </p>
+      )}
+
+      {mode !== 'read' ? (
         <>
           <input
             className="title"
@@ -86,12 +118,16 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
             value={draft.tags}
             onChange={(e) => edit({ tags: e.target.value })}
           />
-          <textarea
-            aria-label="Note, in Markdown"
-            placeholder="Write in Markdown…"
-            value={draft.body}
-            onChange={(e) => edit({ body: e.target.value })}
-          />
+          {mode === 'rich' ? (
+            <RichText value={draft.body} onChange={(body) => edit({ body })} />
+          ) : (
+            <textarea
+              aria-label="Note, in Markdown"
+              placeholder="Write in Markdown…"
+              value={draft.body}
+              onChange={(e) => edit({ body: e.target.value })}
+            />
+          )}
         </>
       ) : (
         <div className="prose">

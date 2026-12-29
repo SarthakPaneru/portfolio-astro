@@ -1,5 +1,6 @@
 import type { Fetcher } from './auth.ts';
 import { gitBlobSha, Repo, SyncError, type FileChange } from './github.ts';
+import { imageId, imageName, readImage, storeImage } from './images.ts';
 import { parseNote, serializeNote, type NoteFile } from './note-file.ts';
 import { toNote, type NoteRow } from './notes.ts';
 import type { LoadPlan, SyncStatus } from './types.ts';
@@ -9,6 +10,9 @@ import type { LoadPlan, SyncStatus } from './types.ts';
 const FOLDER = 'notes/';
 const pathOf = (id: string) => `${FOLDER}${id}.md`;
 const isNoteFile = (path: string) => path.startsWith(FOLDER) && path.endsWith('.md');
+// Notes link to `../images/<name>`, which works both on GitHub and in the app.
+const IMAGES = 'images/';
+const imageIdAt = (path: string) => (path.startsWith(IMAGES) ? imageId(path.slice(IMAGES.length)) : null);
 // D1 accepts values up to 2 MB.
 const MAX_JSON = 600_000;
 
@@ -18,6 +22,30 @@ export async function syncStatus(env: Env, owner: string): Promise<SyncStatus> {
     env.DB.prepare('SELECT last_saved_at FROM sync_state WHERE id = 1'),
   ]);
   return { unsynced: notes!.results[0]!.unsynced!, lastSavedAt: state!.results[0]?.last_saved_at ?? null };
+}
+
+const listImages = async (env: Env, owner: string) =>
+  (await env.DB.prepare('SELECT id, type FROM images WHERE owner_subject = ?').bind(owner).all<{ id: string; type: string }>())
+    .results;
+
+// Images travel one per request, because the free plan limits the CPU time and subrequests of each one.
+
+/** Ids of the images that must be uploaded before `saveToGitHub`. */
+export async function imagesToUpload(env: Env, fetcher: Fetcher, owner: string): Promise<string[]> {
+  const repo = await Repo.open(env, fetcher);
+  return (await listImages(env, owner)).filter((image) => !repo.files.has(IMAGES + imageName(image))).map(({ id }) => id);
+}
+
+export async function uploadImage(env: Env, fetcher: Fetcher, owner: string, id: string): Promise<void> {
+  const image = await readImage(env, owner, id);
+  if (!image) throw new SyncError('That image no longer exists. Try again.');
+  await (await Repo.connect(env, fetcher)).upload(image.data);
+}
+
+export async function downloadImage(env: Env, fetcher: Fetcher, owner: string, id: string): Promise<void> {
+  const bytes = await (await Repo.connect(env, fetcher)).readBytes(id);
+  if ((await gitBlobSha(bytes)) !== id) throw new SyncError('GitHub returned a damaged image. Try again.');
+  await storeImage(env, owner, bytes);
 }
 
 /** Makes the repo match the app, in one commit. Includes archived and trashed notes. */
@@ -39,7 +67,19 @@ export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, ov
     if (repo.files.get(path) !== (await gitBlobSha(content))) changes.push({ path, content });
     removed.delete(path);
   }
-  for (const path of removed) changes.push({ path, content: null });
+  for (const path of removed) changes.push({ path, sha: null });
+
+  const images = new Set<string>();
+  for (const image of await listImages(env, owner)) {
+    const path = IMAGES + imageName(image);
+    images.add(image.id);
+    if (!repo.files.has(path)) changes.push({ path, sha: image.id }); // already uploaded; the id is its SHA
+  }
+  for (const path of repo.files.keys()) {
+    const id = imageIdAt(path);
+    // Keep an image the app is missing but a note still shows, for example after an interrupted load.
+    if (id && !images.has(id) && !rows.some((row) => row.body.includes(id))) changes.push({ path, sha: null });
+  }
 
   let commit = repo.head;
   if (changes.length > 0) {
@@ -48,7 +88,7 @@ export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, ov
     if (hasNotes && repo.head !== lastCommit && !overwrite) {
       throw new SyncError('GitHub has changes that were not made by this app.', true);
     }
-    commit = await repo.commit(`Save notes (${changes.length} changed)`, changes);
+    commit = await repo.commit(`Save notes (${changes.length} files changed)`, changes);
   }
 
   await env.DB.batch([
@@ -107,7 +147,12 @@ async function compare(env: Env, fetcher: Fetcher, owner: string) {
   }
   const texts = await repo.read(different.map(([, sha]) => sha));
 
-  const plan: LoadPlan = { commit: repo.head, added: [], replaced: [] };
+  const plan: LoadPlan = {
+    commit: repo.head,
+    added: [],
+    replaced: [],
+    images: await missingImages(env, owner, repo),
+  };
   const incoming: NoteFile[] = [];
   for (const [path, sha] of different) {
     const note = parseFile(path, texts.get(sha)!);
@@ -119,6 +164,12 @@ async function compare(env: Env, fetcher: Fetcher, owner: string) {
     else plan.added.push(note.title);
   }
   return { plan, incoming, ids: files.map(([path]) => path.slice(FOLDER.length, -'.md'.length)) };
+}
+
+async function missingImages(env: Env, owner: string, repo: Repo): Promise<string[]> {
+  const stored = new Set((await listImages(env, owner)).map(({ id }) => id));
+  const ids = [...repo.files].map(([path, sha]) => (imageIdAt(path) === sha ? sha : null));
+  return ids.filter((id) => id !== null && !stored.has(id)) as string[];
 }
 
 function parseFile(path: string, text: string): NoteFile {

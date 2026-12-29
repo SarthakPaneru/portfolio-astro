@@ -356,6 +356,139 @@ main {
   overflow-wrap: anywhere;
 }
 
+.prose blockquote {
+  margin-inline: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+}
+
+.prose img {
+  max-width: 100%;
+}
+
+/* Rich text editor */
+.rich {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+}
+
+.rich:focus-within {
+  border-color: var(--accent);
+}
+
+.format {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.4rem;
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  background: var(--bg-subtle);
+}
+
+.format button,
+.format select {
+  min-width: 2.1rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.format button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.rich > .notice {
+  margin: 0.5rem;
+}
+
+.ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
+
+.table-tools {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.rich > div:last-child {
+  display: flex;
+  flex: 1;
+}
+
+/* ProseMirror needs these; it normally injects them itself. */
+.ProseMirror {
+  flex: 1;
+  min-width: 0;
+  min-height: 20rem;
+  padding: 0.75rem 1rem;
+  outline: none;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+}
+
+.ProseMirror pre {
+  white-space: pre;
+}
+
+.ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.ProseMirror .selectedCell {
+  background: var(--accent-soft);
+}
+
+.ProseMirror-gapcursor {
+  position: absolute;
+  display: none;
+}
+
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+  width: 1.25rem;
+  border-top: 1px solid var(--text);
+}
+
+.ProseMirror table p,
+.ProseMirror li p {
+  margin: 0;
+}
+
+ul[data-type='taskList'],
+.contains-task-list {
+  padding-left: 0.25rem;
+  list-style: none;
+}
+
+ul[data-type='taskList'] li {
+  display: flex;
+  gap: 0.5rem;
+}
+
+ul[data-type='taskList'] li > div {
+  flex: 1;
+}
+
+.prose input[type='checkbox'] {
+  width: auto;
+}
+
 .prose h1,
 .prose h2,
 .prose h3 {

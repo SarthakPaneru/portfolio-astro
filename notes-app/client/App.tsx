@@ -9,6 +9,10 @@ const VIEWS: { view: View; label: string; empty: string }[] = [
   { view: 'trash', label: 'Trash', empty: 'The trash is empty.' },
 ];
 
+/** A preview without Markdown symbols or image links, which may be cut off at the end. */
+const plainText = (markdown: string) =>
+  markdown.replace(/!\[[^\]]*(\](\([^)]*\)?)?)?/g, ' ').replace(/[#*_`>|\-\s]+/g, ' ').trim();
+
 export default function App() {
   const [email, setEmail] = useState('');
   const [view, setView] = useState<View>('active');
@@ -180,7 +184,7 @@ export default function App() {
                   {n.pinned && <span title="Pinned">★ </span>}
                   {n.title}
                 </strong>
-                <span className="excerpt">{n.excerpt.replace(/[#*_`>|\-\s]+/g, ' ').trim() || 'Empty note'}</span>
+                <span className="excerpt">{plainText(n.excerpt) || 'No text'}</span>
                 <time dateTime={new Date(n.updatedAt).toISOString()}>{new Date(n.updatedAt).toLocaleString()}</time>
               </button>
             </li>

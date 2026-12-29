@@ -30,7 +30,7 @@ sequenceDiagram
 
 The browser never supplies an email address or account ID. Both come from Google's signed token, fetched by the server.
 
-## Every API request
+## Every API and image request
 
 1. Within the rate limit?
 2. Did it come from the notes app itself? The server checks `Sec-Fetch-Site`, and `Origin` for anything that changes data.
@@ -43,13 +43,13 @@ A failure at any step returns no note data.
 
 | Requirement | How | Proven by |
 |---|---|---|
-| OAuth/OIDC with state, nonce and PKCE | `src/auth.ts`, using `oauth4webapi` | `test/auth.test.ts`: forged state, wrong nonce, audience or issuer, expired token, bad signature |
+| OAuth/OIDC with state, nonce and PKCE | `src/auth.ts`, using `oauth4webapi` | `test/worker/auth.test.ts`: forged state, wrong nonce, audience or issuer, expired token, bad signature |
 | Never trust an email from the browser | Identity comes only from the verified ID token | Unverified and look-alike accounts are rejected |
 | Only your account, enforced on the server | Google `sub` pinned at first sign-in, checked on every request | Every API route tested signed out, with a fake cookie, and against another owner's note |
 | Secure sessions | `HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-` cookie; ends after 24 hours idle or 7 days | Expiry, sign-out and sign-out-everywhere tests |
 | CSRF protection | Exact `Origin` check on every write | Requests from the public site, another site and `null` are rejected |
 | No public exposure | Separate app and database; `private, no-store`; `noindex`; nothing in the bundle | Header tests; the public build contains no notes |
-| Backed up to a private repo, by button only | `src/sync.ts` | `test/sync.test.ts`, including a full restore, and that nothing contacts GitHub unless asked |
+| Backed up to a private repo, by button only | `src/sync.ts` | `test/worker/sync.test.ts`, including a full restore, and that nothing contacts GitHub unless asked |
 
 ## Threats considered
 
@@ -57,6 +57,7 @@ A failure at any step returns no note data.
 |---|---|---|
 | Someone else signs in | Pinned account ID; Google's test-user list blocks others earlier | Your Google account itself. Use a passkey or 2-step verification. |
 | Script hidden in a note | Raw HTML is never rendered; strict content security policy | A flaw in the browser or React |
+| A harmful file uploaded as an image | Type judged by content; SVG refused; `nosniff` | A flaw in the browser's image decoder |
 | A compromised public site attacking notes | Separate origin; `Origin` check; `__Host-` cookies | None known |
 | Stolen database | Session tokens are hashed | Note text is not encrypted by the app, so Cloudflare account access means note access |
 | Backup repo made public | Checked before each sync; syncing stops | Notes already in the repo would be exposed |

@@ -1,74 +1,11 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Fetcher } from '../src/auth.ts';
-import { gitBlobSha } from '../src/github.ts';
-import type { LoadPlan, Note } from '../src/types.ts';
+import { gitBlobSha } from '../../src/github.ts';
+import type { LoadPlan, Note } from '../../src/types.ts';
+import { FakeGitHub } from './fake-github.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
 
 beforeEach(resetDatabase);
-
-/** An in-memory private repo behind the few GitHub endpoints the sync uses. */
-class FakeGitHub {
-  isPrivate = true;
-  status = 200;
-  truncate = false;
-  commits = 1;
-  requests = 0;
-  files = new Map([['README.md', 'hello']]);
-  onCommit = async () => {};
-  private pending = new Map<string, string>();
-
-  fetcher: Fetcher = async (input, init) => {
-    this.requests += 1;
-    const path = String(input).replace('https://api.github.com', '').replace('/repos/owner/notes-backup', '');
-    if (this.status !== 200) return Response.json({}, { status: this.status });
-    expect(new Headers(init!.headers).get('authorization')).toBe('Bearer github-token');
-    const shas = async () => Promise.all([...this.files].map(async ([p, text]) => [p, await gitBlobSha(text), text] as const));
-    const head = `commit-${this.commits}`;
-
-    if (path === '') return Response.json({ private: this.isPrivate });
-    if (path === '/git/ref/heads/main') return Response.json({ object: { sha: head } });
-    if (path === `/git/commits/${head}`) return Response.json({ tree: { sha: 'tree' } });
-    if (path === '/git/trees/tree?recursive=1') {
-      return Response.json({ tree: (await shas()).map(([path, sha]) => ({ path, type: 'blob', sha })), truncated: false });
-    }
-    if (path.startsWith('/git/blobs/')) {
-      const text = (await shas()).find(([, sha]) => path.endsWith(sha))![2];
-      // GitHub wraps base64 in lines.
-      return Response.json({ content: new TextEncoder().encode(text).toBase64().replace(/(.{60})/g, '$1\n') });
-    }
-
-    const body = JSON.parse(String(init!.body));
-    if (path === '/graphql') {
-      expect(body.variables).toEqual({ owner: 'owner', name: 'notes-backup' });
-      const known = new Map((await shas()).map(([, sha, text]) => [sha, text]));
-      const fields = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)].map(([, name, sha]) => [
-        name,
-        { text: this.truncate ? known.get(sha)!.slice(0, 5) : known.get(sha), isTruncated: this.truncate },
-      ]);
-      return Response.json({ data: { repository: Object.fromEntries(fields) } });
-    }
-    if (path === '/git/trees') {
-      this.pending = new Map(this.files);
-      for (const { path, content, sha } of body.tree) sha === null ? this.pending.delete(path) : this.pending.set(path, content);
-      return Response.json({ sha: 'new-tree' });
-    }
-    if (path === '/git/commits') {
-      await this.onCommit();
-      return Response.json({ sha: `commit-${this.commits + 1}` });
-    }
-    expect([init!.method, path, body.force]).toEqual(['PATCH', '/git/refs/heads/main', false]);
-    this.files = this.pending;
-    this.commits += 1;
-    return Response.json({});
-  };
-
-  /** Someone edits a file on github.com. */
-  edit(path: string, change: (text: string) => string) {
-    this.files.set(path, change(this.files.get(path)!));
-    this.commits += 1;
-  }
-}
 
 async function setup() {
   const github = new FakeGitHub();
@@ -270,7 +207,7 @@ describe('loading from GitHub', () => {
     const { github, browser } = await setup();
     await create(browser, { title: 'n' });
     await save(browser);
-    const [path, text] = [...github.files].find(([path]) => path.startsWith('notes/'))!;
+    const [path, text] = [...github.files].find(([path]) => path.startsWith('notes/')) as [string, string];
     const id = path.slice(6, -3);
     for (let i = 0; i < 120; i++) {
       const next = id.slice(0, -3) + i.toString(16).padStart(3, '0');

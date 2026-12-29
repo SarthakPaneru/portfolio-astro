@@ -37,14 +37,14 @@ notes app.
 | Worker | `notes-app/src` | TypeScript with Hono. Serves pages and API; only reachable on the custom domain. |
 | Browser app | `notes-app/client` | React, like the public site. Contains no notes; it loads them from the API after sign-in. |
 | Database | Cloudflare D1 (SQLite) | Schema in `notes-app/migrations`. |
-| Sync | `src/sync.ts`, private GitHub repo | One Markdown file per note. Runs only from the two buttons in the app. |
+| Sync | `src/sync.ts`, private GitHub repo | One Markdown file per note, plus an `images` folder. Runs only from the two buttons in the app. |
 
 ## Data
 
 `notes` holds the title, Markdown body, tags (a JSON array), pinned flag, a version number, and created, updated,
 archived and deleted times. It also records whether the note has changes that are not on GitHub. Every note belongs to an `owner_subject`, which is Google's permanent account ID.
 
-`owner` holds the single allowed account. `sessions` holds hashed session tokens. `sync_state` holds the last
+`owner` holds the single allowed account. `sessions` holds hashed session tokens. `images` holds pictures. `sync_state` holds the last
 synced commit and the time of the last save to GitHub.
 
 Compared with the brief's suggested model, tags live on the note instead of in two extra tables, so one statement saves
@@ -52,11 +52,13 @@ a note completely or not at all.
 
 ## Behaviour worth knowing
 
+- Notes are edited as rich text or as Markdown, and always stored as Markdown.
 - Edits save about a second after typing stops. If saving fails, the text stays on screen and leaving the note is blocked.
 - If a note changed in another tab or device, the app asks which version to keep.
 - *Save to GitHub* and *Load from GitHub* are the only ways notes move between the app and the repo.
 - Deleted notes stay in the trash for 30 days, then a daily cleanup purges them. This cleanup is the only scheduled job
   and never contacts GitHub. Text already saved to GitHub remains in that repo's history.
+- Images can be picked, pasted or dropped into a note. They are shrunk first and stored privately.
 - Images from other websites do not load in notes, because loading them would reveal when a note is read.
 
 ## Cost
@@ -71,3 +73,5 @@ requests fail; nothing is billed. CPU time has not been measured on Cloudflare y
 - [0001: Cloudflare Worker and D1 on a separate subdomain](decisions/0001-worker-and-d1-on-a-subdomain.md)
 - [0002: Google sign-in pinned to one account, with server-side sessions](decisions/0002-sign-in-and-sessions.md)
 - [0003: Sync with a private GitHub repo, by hand](decisions/0003-manual-sync-with-private-github-repo.md)
+- [0004: Rich text editor that still stores Markdown](decisions/0004-rich-text-editor-over-markdown.md)
+- [0005: Images in the D1 database](decisions/0005-images-in-d1.md)

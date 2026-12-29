@@ -11,7 +11,7 @@ Use the Node version in `../.nvmrc` (`nvm use 26`), then `npm install`.
 |---|---|
 | `npm run dev` | Runs the app at http://localhost:8787 with a local database |
 | `npm run check` | Type-checks everything |
-| `npm test` | Runs the tests in Cloudflare's runtime, with stand-ins for Google and GitHub |
+| `npm test` | Runs the Worker tests in Cloudflare's runtime, with stand-ins for Google and GitHub, and the editor tests |
 | `npm run migrate:local` / `migrate:remote` | Applies database migrations |
 | `npm run deploy` | **Changes production.** Builds and deploys |
 
@@ -79,14 +79,28 @@ git add notes && git commit -m "Add learning roadmap" && git push
 
 Then click **Load from GitHub** in the app. Once the roadmap shows up, you can delete `notes-seed`.
 
+## Updating the live app
+
+Run the migration first. It does nothing if there is no new one.
+
+```sh
+npm run migrate:remote
+npm run deploy
+```
+
+## Images
+
+Use the **Image** button, paste a screenshot, or drop a file into the rich text editor. PNG, JPEG, GIF and WebP work, and
+large pictures are shrunk automatically. Images no note has used for 30 days are deleted.
+
 ## Syncing with GitHub
 
 Nothing syncs by itself. The app shows how many notes have changes that are not on GitHub yet.
 
 | Button | What it does | When it asks first |
 |---|---|---|
-| **Save to GitHub** | Makes the repo match the app, in one commit | The repo has commits the app did not make |
-| **Load from GitHub** | Adds and replaces notes from the repo; keeps notes that are only in the app | Always, unless there is nothing new |
+| **Save to GitHub** | Makes the repo match the app, including images, in one commit | The repo has commits the app did not make |
+| **Load from GitHub** | Adds and replaces notes and images from the repo; keeps notes that are only in the app | Always, unless there is nothing new |
 
 You can edit a note's file on github.com and then load it. Keep the header between the `---` lines, with text in double
 quotes. If a file cannot be read, nothing is loaded and the app names the file.
@@ -114,7 +128,7 @@ Existing notes stay assigned to the old account and cannot be loaded over, so fi
 GitHub** and check the commit. This command then deletes them from the app; sign in as the new owner and load them back.
 
 ```sh
-npx wrangler d1 execute notes --remote --command "DELETE FROM notes; DELETE FROM owner"
+npx wrangler d1 execute notes --remote --command "DELETE FROM notes; DELETE FROM images; DELETE FROM owner"
 ```
 
 ## Troubleshooting

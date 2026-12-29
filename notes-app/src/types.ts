@@ -23,4 +23,4 @@ export type Note = NoteContent & {
 /** `unsynced` counts notes with changes that are not on GitHub yet. */
 export type SyncStatus = { unsynced: number; lastSavedAt: number | null };
 /** What "Load from GitHub" would do. `unsynced` marks a note whose changes in the app would be lost. */
-export type LoadPlan = { commit: string; added: string[]; replaced: { title: string; unsynced: boolean }[] };
+export type LoadPlan = { commit: string; added: string[]; replaced: { title: string; unsynced: boolean }[]; images: string[] };
