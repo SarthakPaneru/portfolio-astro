@@ -1,0 +1,40 @@
+---
+import Base from '../layouts/Base.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import { PROJECTS } from '../data/projects';
+import { SOCIALS } from '../site.config';
+
+const github = SOCIALS.find((s) => s.label === 'GitHub')?.href;
+---
+
+<Base title="Projects" description="Things I've built: backend services, auth systems and apps.">
+  <section class="section container">
+    <p class="eyebrow">// projects</p>
+    <h1>Projects</h1>
+    <p class="muted intro">
+      Side projects and university work. Most of my day-job work is private, so the
+      <a href="/resume/">resume</a> covers that.
+    </p>
+    <div class="grid">
+      {PROJECTS.map((project) => <ProjectCard project={project} />)}
+    </div>
+    {github && <p class="more"><a href={github} target="_blank" rel="noopener">More on GitHub ↗</a></p>}
+  </section>
+</Base>
+
+<style>
+  .intro {
+    max-width: 60ch;
+    margin-bottom: 2rem;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+  }
+
+  .more {
+    margin-top: 2rem;
+  }
+</style>

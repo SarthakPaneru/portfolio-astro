@@ -1,0 +1,376 @@
+---
+import type { GetStaticPaths } from 'astro';
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Toc from '../../components/Toc.astro';
+import Comments from '../../components/Comments';
+import { GISCUS, SITE } from '../../site.config';
+import { formatDate, getPosts, readingTime, tagSlug, type Post } from '../../lib/posts';
+
+export const getStaticPaths = (async () => {
+  const posts = await getPosts();
+  // Posts are sorted newest first, so "next" (newer) is at i - 1.
+  return posts.map((post, i) => ({
+    params: { slug: post.id },
+    props: { post, newer: posts[i - 1], older: posts[i + 1] },
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  post: Post;
+  newer?: Post;
+  older?: Post;
+}
+
+const { post, newer, older } = Astro.props;
+const { Content, headings } = await render(post);
+const { title, description, pubDate, updatedDate, tags, draft } = post.data;
+const commentsEnabled = Boolean(GISCUS.repoId && GISCUS.categoryId);
+const shareUrl = new URL(Astro.url.pathname, Astro.site).toString();
+---
+
+<Base title={title} description={description} type="article" publishedTime={pubDate} image={`/og/${post.id}.png`} noindex={draft}>
+  <article class="container post">
+    <header class="post-header">
+      <p class="eyebrow"><a href="/blog/">← All posts</a></p>
+      <h1>{title}</h1>
+      <p class="meta">
+        <time datetime={pubDate.toISOString()}>{formatDate(pubDate)}</time>
+        {
+          updatedDate && (
+            <>
+              <span aria-hidden="true">·</span> Updated <time datetime={updatedDate.toISOString()}>{formatDate(updatedDate)}</time>
+            </>
+          )
+        }
+        <span aria-hidden="true">·</span>
+        {readingTime(post.body)}
+        {draft && <span class="draft">draft — not published</span>}
+      </p>
+      {
+        tags.length > 0 && (
+          <ul class="chips">
+            {tags.map((tag) => (
+              <li>
+                <a class="chip" href={`/blog/tags/${tagSlug(tag)}/`}>
+                  {tag}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </header>
+
+    <div class="layout">
+      <aside class="toc-col">
+        <Toc headings={headings} />
+      </aside>
+      <div class="prose" data-pagefind-body>
+        <Content />
+      </div>
+    </div>
+
+    <footer class="post-footer">
+      <div class="share">
+        <span class="muted">Share:</span>
+        <a href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}`} target="_blank" rel="noopener">LinkedIn</a>
+        <a href={`https://x.com/intent/post?text=${encodeURIComponent(title)}&url=${encodeURIComponent(shareUrl)}`} target="_blank" rel="noopener">X</a>
+        <button class="copy-link" type="button" data-url={shareUrl}>Copy link</button>
+      </div>
+
+      <nav class="adjacent" aria-label="More posts">
+        {
+          older ? (
+            <a href={`/blog/${older.id}/`}>
+              <span class="muted">← Older</span>
+              {older.data.title}
+            </a>
+          ) : (
+            <span />
+          )
+        }
+        {
+          newer && (
+            <a class="right" href={`/blog/${newer.id}/`}>
+              <span class="muted">Newer →</span>
+              {newer.data.title}
+            </a>
+          )
+        }
+      </nav>
+
+      {
+        commentsEnabled && (
+          <section class="comments" aria-label="Comments">
+            <Comments client:visible />
+          </section>
+        )
+      }
+      <p class="muted byline">Written by {SITE.name}. Questions or corrections? <a href={`mailto:${SITE.email}`}>Email me</a>.</p>
+    </footer>
+  </article>
+</Base>
+
+<style>
+  .post {
+    padding-block: 3rem;
+  }
+
+  .post-header {
+    max-width: var(--w-text);
+    margin: 0 auto 2.5rem;
+  }
+
+  .eyebrow a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+  }
+
+  .draft {
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    background: #f59e0b;
+    color: #111;
+  }
+
+  /* TOC sits to the left on wide screens; above the article on narrow ones. */
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--w-text)) minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+
+  .toc-col {
+    grid-column: 1;
+    justify-self: end;
+    width: 100%;
+    max-width: 15rem;
+  }
+
+  .toc-col > :global(.toc) {
+    position: sticky;
+    top: 6rem;
+  }
+
+  .prose {
+    grid-column: 2;
+  }
+
+  @media (max-width: 1100px) {
+    .layout {
+      grid-template-columns: minmax(0, var(--w-text));
+      justify-content: center;
+      gap: 1.5rem;
+    }
+
+    .toc-col,
+    .prose {
+      grid-column: 1;
+      max-width: none;
+      justify-self: stretch;
+    }
+
+    .toc-col > :global(.toc) {
+      position: static;
+      padding: 1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+  }
+
+  .post-footer {
+    max-width: var(--w-text);
+    margin: 3rem auto 0;
+    padding-top: 2rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .share {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.95rem;
+  }
+
+  .copy-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .adjacent {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-block: 2rem;
+  }
+
+  .adjacent a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 550;
+  }
+
+  .adjacent a:hover {
+    border-color: var(--accent);
+  }
+
+  .adjacent .muted {
+    font-size: 0.8rem;
+    font-weight: 400;
+  }
+
+  .adjacent .right {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  .comments {
+    margin-block: 2rem;
+  }
+
+  .byline {
+    font-size: 0.9rem;
+  }
+
+  /* Article typography */
+  .prose :global(h2) {
+    margin-top: 2.2em;
+  }
+
+  .prose :global(h3) {
+    margin-top: 1.8em;
+  }
+
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol),
+  .prose :global(blockquote),
+  .prose :global(pre),
+  .prose :global(table) {
+    margin-block: 0 1.25em;
+  }
+
+  .prose :global(li) {
+    margin-bottom: 0.35em;
+  }
+
+  .prose :global(:not(pre) > code) {
+    padding: 0.12em 0.35em;
+    border-radius: 5px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    font-size: 0.85em;
+  }
+
+  .prose :global(blockquote) {
+    margin-inline: 0;
+    padding: 0.25rem 1rem;
+    border-left: 3px solid var(--accent);
+    color: var(--text-muted);
+  }
+
+  .prose :global(img) {
+    border-radius: var(--radius);
+  }
+
+  .prose :global(table) {
+    width: 100%;
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+    font-size: 0.95rem;
+  }
+
+  .prose :global(th),
+  .prose :global(td) {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .prose :global(th) {
+    background: var(--bg-subtle);
+  }
+
+  .prose :global(hr) {
+    margin-block: 2.5rem;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .prose :global(pre) {
+    position: relative;
+  }
+
+  .prose :global(.copy-code) {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font: 0.75rem var(--font-sans);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .prose :global(pre:hover .copy-code),
+  .prose :global(.copy-code:focus-visible) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .prose :global(.copy-code) {
+      opacity: 1;
+    }
+  }
+</style>
+
+<script>
+  // Copy buttons on code blocks.
+  for (const pre of document.querySelectorAll<HTMLPreElement>('.prose pre')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy-code';
+    button.textContent = 'Copy';
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(pre.querySelector('code')?.innerText ?? pre.innerText);
+      button.textContent = 'Copied';
+      setTimeout(() => (button.textContent = 'Copy'), 1500);
+    });
+    pre.append(button);
+  }
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.copy-link')) {
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.dataset.url ?? location.href);
+      button.textContent = 'Copied!';
+      setTimeout(() => (button.textContent = 'Copy link'), 1500);
+    });
+  }
+</script>

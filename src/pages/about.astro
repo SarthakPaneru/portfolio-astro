@@ -1,0 +1,98 @@
+---
+import Base from '../layouts/Base.astro';
+import Timeline from '../components/Timeline.astro';
+import { SITE } from '../site.config';
+import { SKILLS, EDUCATION } from '../data/resume';
+---
+
+<Base title="About" description={`About ${SITE.name}: experience, skills and what I'm working on.`}>
+  <div class="container narrow">
+    <section class="section">
+      <p class="eyebrow">// about</p>
+      <h1>About me</h1>
+      <p>
+        I'm a software engineer from {SITE.location}. I spend most of my time on the backend — designing Spring Boot
+        services, shaping database schemas, and wiring things together on AWS. The work I enjoy most is taking something
+        slow or fragile and making it fast and boring.
+      </p>
+      <p>
+        Right now I'm helping move a large Java 8 monolith toward Java 21 and microservices. Before that I spent close to
+        three years at Access Systems, growing from intern to senior engineer and building multi-tenant services for
+        enterprise clients.
+      </p>
+      <p>Outside work I like reading, listening to music, and writing on this blog.</p>
+    </section>
+
+    <section class="section">
+      <h2>Experience</h2>
+      <Timeline />
+    </section>
+
+    <section class="section">
+      <h2>Skills</h2>
+      <dl class="skills">
+        {
+          SKILLS.map((s) => (
+            <div>
+              <dt>{s.group}</dt>
+              <dd>
+                <ul class="chips">
+                  {s.items.map((i) => (
+                    <li class="chip">{i}</li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section class="section">
+      <h2>Education</h2>
+      {
+        EDUCATION.map((e) => (
+          <p>
+            <strong>{e.degree}</strong>
+            <br />
+            <span class="muted">
+              {e.school} · {e.period}
+            </span>
+          </p>
+        ))
+      }
+    </section>
+  </div>
+</Base>
+
+<style>
+  .skills {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+  }
+
+  .skills > div {
+    display: grid;
+    grid-template-columns: 7rem 1fr;
+    gap: 1rem;
+    align-items: baseline;
+  }
+
+  dt {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  @media (max-width: 640px) {
+    .skills > div {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
+  }
+</style>

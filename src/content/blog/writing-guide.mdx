@@ -1,0 +1,70 @@
+---
+title: How to write a post on this site
+description: A reference post showing every formatting feature. It is a draft, so it only appears in local development.
+pubDate: 2026-12-29
+tags: [meta, guide]
+draft: true
+---
+
+This post is a **draft**: it shows up when you run `npm run dev` and is never published. Copy it to start a new post,
+then delete it once you have real content.
+
+## Creating a post
+
+Add a `.md` or `.mdx` file to `src/content/blog/`. The filename becomes the URL, so `spring-boot-caching.md` is served
+at `/blog/spring-boot-caching/`. Every post needs this frontmatter:
+
+```yaml
+---
+title: Caching in Spring Boot without the surprises
+description: One or two sentences. Used in the post list, search results and link previews.
+pubDate: 2027-01-15
+updatedDate: 2027-02-01 # optional
+tags: [java, spring-boot]
+draft: false # true = visible locally only
+---
+```
+
+If a field is missing or has the wrong type, the build fails and tells you which file to fix.
+
+## Formatting
+
+Regular Markdown works: _italic_, **bold**, [links](https://astro.build), `inline code`, lists and quotes.
+
+> Make it work, make it right, make it fast.
+
+1. Numbered lists
+2. work too
+
+| Approach      | p95 latency | Notes                 |
+| ------------- | ----------- | --------------------- |
+| N+1 queries   | 10 s        | One query per row     |
+| Single JOIN   | 280 ms      | Plus a covering index |
+
+### Code blocks
+
+Code is highlighted at build time and follows the light/dark theme. Hover a block to copy it.
+
+```java
+@Service
+public class PriceService {
+    @Cacheable(value = "prices", key = "#sku")
+    public Price findPrice(String sku) {
+        return repository.findBySku(sku).orElseThrow();
+    }
+}
+```
+
+```sql
+CREATE INDEX idx_orders_customer_created
+    ON orders (customer_id, created_at DESC);
+```
+
+### Images
+
+Put images next to the post (for example in `src/content/blog/my-post/` with the post as `index.md`) and reference
+them with a relative path: `![Architecture diagram](./diagram.png)`. Astro optimizes them during the build.
+
+## Headings and the table of contents
+
+`##` and `###` headings appear in the "On this page" list automatically. No manual IDs needed.

@@ -1,0 +1,78 @@
+---
+import type { Project } from '../data/projects';
+
+interface Props {
+  project: Project;
+}
+
+const { project } = Astro.props;
+const href = project.demo ?? project.repo;
+---
+
+<article class="card">
+  <h3>
+    {href ? <a href={href} target="_blank" rel="noopener">{project.name}</a> : project.name}
+  </h3>
+  <p>{project.description}</p>
+  <ul class="chips" aria-label="Tech used">
+    {project.tech.map((t) => <li class="chip">{t}</li>)}
+  </ul>
+  <div class="links">
+    {project.repo && <a href={project.repo} target="_blank" rel="noopener">Source ↗</a>}
+    {project.demo && <a href={project.demo} target="_blank" rel="noopener">Live ↗</a>}
+  </div>
+</article>
+
+<style>
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    transition: border-color 0.15s, transform 0.15s;
+  }
+
+  .card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  h3 a {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  /* Whole card is clickable via the title link. */
+  h3 a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    flex: 1;
+  }
+
+  .links {
+    display: flex;
+    gap: 1rem;
+    font-size: 0.9rem;
+  }
+
+  .links a {
+    position: relative;
+    z-index: 1;
+  }
+</style>

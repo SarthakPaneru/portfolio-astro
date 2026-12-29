@@ -1,0 +1,138 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import { SITE, SOCIALS } from '../site.config';
+import { PROJECTS } from '../data/projects';
+import { EXPERIENCE } from '../data/resume';
+import { getPosts } from '../lib/posts';
+
+const posts = (await getPosts()).slice(0, 3);
+const featured = PROJECTS.filter((p) => p.featured);
+const current = EXPERIENCE[0];
+---
+
+<Base>
+  <section class="hero container">
+    <p class="eyebrow">// hello, world</p>
+    <h1>
+      I'm Sarthak — a backend engineer who likes making slow things fast.
+    </h1>
+    <p class="lead">
+      {current.title} at <strong>{current.company}</strong>, working mostly in Java, Spring Boot and AWS. Based in {SITE.location}.
+      I write here about the systems I build and the things I learn along the way.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="/projects/">See my work</a>
+      <a class="btn" href="/resume/">Resume</a>
+      {
+        SOCIALS.map((s) => (
+          <a class="btn" href={s.href} target="_blank" rel="me noopener">
+            {s.label}
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="section container">
+    <div class="section-head">
+      <h2>Highlights</h2>
+    </div>
+    <ul class="stats">
+      <li><strong>10s → &lt;300ms</strong><span>Critical API response time after rewriting its SQL</span></li>
+      <li><strong>60%+</strong><span>API latency cut by re-engineering a database schema</span></li>
+      <li><strong>3+ years</strong><span>Building Spring Boot microservices on AWS</span></li>
+    </ul>
+  </section>
+
+  <section class="section container">
+    <div class="section-head">
+      <h2>Selected projects</h2>
+      <a href="/projects/">All projects →</a>
+    </div>
+    <div class="grid">
+      {featured.map((project) => <ProjectCard project={project} />)}
+    </div>
+  </section>
+
+  {
+    posts.length > 0 && (
+      <section class="section container narrow-left">
+        <div class="section-head">
+          <h2>Latest writing</h2>
+          <a href="/blog/">All posts →</a>
+        </div>
+        <PostList posts={posts} />
+      </section>
+    )
+  }
+</Base>
+
+<style>
+  .hero {
+    padding-block: 5rem 3.5rem;
+  }
+
+  .hero h1 {
+    max-width: 22ch;
+  }
+
+  .lead {
+    max-width: 60ch;
+    color: var(--text-muted);
+    font-size: 1.15rem;
+  }
+
+  .lead strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 1.75rem;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .stats li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+  }
+
+  .stats strong {
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 1.5rem;
+  }
+
+  .stats span {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+  }
+
+  .narrow-left > :global(*) {
+    max-width: var(--w-text);
+  }
+</style>

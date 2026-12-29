@@ -1,0 +1,156 @@
+---
+import Base from '../layouts/Base.astro';
+import Timeline from '../components/Timeline.astro';
+import { SITE, SOCIALS } from '../site.config';
+import { SKILLS, EDUCATION } from '../data/resume';
+import { PROJECTS } from '../data/projects';
+
+const projects = PROJECTS.filter((p) => p.featured);
+---
+
+<Base title="Resume" description={`Resume of ${SITE.name}, software engineer.`}>
+  <div class="container narrow resume">
+    <header class="top">
+      <div>
+        <h1>{SITE.name}</h1>
+        <p class="muted contact">
+          <a href={`mailto:${SITE.email}`}>{SITE.email}</a>
+          <span aria-hidden="true">·</span>
+          <a href={SITE.url}>{new URL(SITE.url).host}</a>
+          {
+            SOCIALS.map((s) => (
+              <>
+                <span aria-hidden="true">·</span>
+                <a href={s.href}>{s.label}</a>
+              </>
+            ))
+          }
+        </p>
+      </div>
+      <div class="no-print actions">
+        <a class="btn primary" href={SITE.resumePdf} download>Download PDF</a>
+        <button class="btn" type="button" onclick="window.print()">Print</button>
+      </div>
+    </header>
+
+    <section>
+      <h2>Experience</h2>
+      <Timeline />
+    </section>
+
+    <section>
+      <h2>Projects</h2>
+      <ul class="projects">
+        {
+          projects.map((p) => (
+            <li>
+              <strong>{p.name}</strong>
+              {p.repo && (
+                <>
+                  {' '}
+                  — <a href={p.repo}>{p.repo.replace('https://', '')}</a>
+                </>
+              )}
+              <br />
+              <span class="muted">{p.description}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>Skills</h2>
+      <ul class="skills">
+        {
+          SKILLS.map((s) => (
+            <li>
+              <strong>{s.group}:</strong> {s.items.join(', ')}
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>Education</h2>
+      {
+        EDUCATION.map((e) => (
+          <p>
+            <strong>{e.school}</strong> — {e.degree} <span class="muted">({e.period})</span>
+          </p>
+        ))
+      }
+    </section>
+  </div>
+</Base>
+
+<style>
+  .resume {
+    padding-block: 3rem;
+  }
+
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .top h1 {
+    margin-bottom: 0.25rem;
+  }
+
+  .contact {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  section {
+    padding-top: 2rem;
+  }
+
+  section h2 {
+    font-size: 1.1rem;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+  }
+
+  .projects,
+  .skills {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  .projects li,
+  .skills li {
+    margin-bottom: 0.6rem;
+  }
+
+  @media print {
+    .resume {
+      padding: 0;
+    }
+
+    section {
+      padding-top: 1rem;
+    }
+
+    section h2 {
+      color: #000;
+    }
+  }
+</style>

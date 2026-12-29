@@ -1,0 +1,92 @@
+---
+import { EXPERIENCE } from '../data/resume';
+---
+
+<ol class="timeline">
+  {
+    EXPERIENCE.map((role) => (
+      <li>
+        <div class="when">
+          {role.start} – {role.end}
+        </div>
+        <div>
+          <h3>
+            {role.title} <span class="at">· {role.company}</span>
+          </h3>
+          <p class="where">{role.location}</p>
+          <ul>
+            {role.points.map((p) => (
+              <li>{p}</li>
+            ))}
+          </ul>
+        </div>
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .timeline {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .timeline > li {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr;
+    gap: 1.5rem;
+    padding-block: 1.25rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .timeline > li:first-child {
+    border-top: 0;
+  }
+
+  .when {
+    padding-top: 0.2rem;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+
+  .at {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .where {
+    margin: 0.1rem 0 0.5rem;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  ul li {
+    margin-bottom: 0.3rem;
+  }
+
+  @media (max-width: 640px) {
+    .timeline > li {
+      grid-template-columns: 1fr;
+      gap: 0.25rem;
+    }
+  }
+
+  @media print {
+    .timeline > li {
+      break-inside: avoid;
+      padding-block: 0.6rem;
+    }
+  }
+</style>

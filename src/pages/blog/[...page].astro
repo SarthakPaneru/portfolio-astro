@@ -1,0 +1,69 @@
+---
+import type { GetStaticPaths, Page } from 'astro';
+import Base from '../../layouts/Base.astro';
+import PostList from '../../components/PostList.astro';
+import { SITE } from '../../site.config';
+import { getPosts, getTags, tagSlug, type Post } from '../../lib/posts';
+
+export const getStaticPaths = (async ({ paginate }) => {
+  const posts = await getPosts();
+  return paginate(posts, { pageSize: SITE.postsPerPage, props: { tags: getTags(posts) } });
+}) satisfies GetStaticPaths;
+
+interface Props {
+  page: Page<Post>;
+  tags: { tag: string; count: number }[];
+}
+
+const { page, tags } = Astro.props;
+const title = page.currentPage > 1 ? `Blog — page ${page.currentPage}` : 'Blog';
+---
+
+<Base title={title} description="Notes on backend engineering, Java, Spring Boot, databases and AWS.">
+  <section class="section container narrow">
+    <p class="eyebrow">// blog</p>
+    <h1>Writing</h1>
+    <p class="muted">Notes on backend engineering, Java, Spring Boot, databases and AWS.</p>
+
+    {
+      tags.length > 0 && (
+        <ul class="chips tags" aria-label="Tags">
+          {tags.map(({ tag, count }) => (
+            <li>
+              <a class="chip" href={`/blog/tags/${tagSlug(tag)}/`}>
+                {tag} <span class="muted">{count}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+
+    <PostList posts={page.data} />
+
+    {
+      page.lastPage > 1 && (
+        <nav class="pager" aria-label="Pagination">
+          {page.url.prev ? <a class="btn" href={page.url.prev}>← Newer</a> : <span />}
+          <span class="muted">
+            Page {page.currentPage} of {page.lastPage}
+          </span>
+          {page.url.next ? <a class="btn" href={page.url.next}>Older →</a> : <span />}
+        </nav>
+      )
+    }
+  </section>
+</Base>
+
+<style>
+  .tags {
+    margin: 1.5rem 0 2rem;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2.5rem;
+  }
+</style>
