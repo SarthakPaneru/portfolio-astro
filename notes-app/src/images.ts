@@ -28,12 +28,11 @@ export async function storeImage(env: Env, owner: string, bytes: Uint8Array<Arra
   if (!type) throw new ImageError(415, 'Only PNG, JPEG, GIF and WebP images are supported.');
 
   const total = await env.DB.prepare('SELECT coalesce(sum(size), 0) AS total FROM images').first<number>('total');
-  if (total! + bytes.length > MAX_TOTAL) throw new ImageError(507, 'The space for images is full.');
+  if (total! + bytes.length > MAX_TOTAL) throw new ImageError(507, 'The space for images is full. Emptying the trash may free some.');
 
   const id = await gitBlobSha(bytes);
   await env.DB.prepare(
-    `INSERT INTO images (id, owner_subject, type, size, created_at, data) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET unused_since = NULL`,
+    `INSERT INTO images (id, owner_subject, type, size, created_at, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
   )
     .bind(id, owner, type, bytes.length, Date.now(), bytes.toBase64())
     .run();

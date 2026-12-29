@@ -108,7 +108,7 @@ site recovers.
 ## Images
 
 Use the **Image** button, paste a screenshot, or drop a file into the rich text editor. PNG, JPEG, GIF and WebP work, and
-large pictures are shrunk automatically. Images no note has used for 30 days are deleted.
+large pictures are shrunk automatically. An image goes when the last note that shows it is deleted forever.
 
 ## Syncing with GitHub
 
@@ -116,7 +116,7 @@ Nothing syncs by itself. The app shows how many notes have changes that are not 
 
 | Button | What it does | When it asks first |
 |---|---|---|
-| **Save to GitHub** | Makes the repo match the app, including images, in one commit. Deleted notes are removed | The repo has commits the app did not make |
+| **Save to GitHub** | Makes the repo match the app, including images, in one commit. Deleted notes are removed | Always, unless there is nothing new |
 | **Load from GitHub** | Adds and replaces notes and images from the repo; keeps notes that are only in the app | Always, unless there is nothing new |
 
 You can edit a note's file on github.com and then load it. Keep the header between the `---` lines, with text in double

@@ -1,8 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { runCleanup } from '../../src/cleanup.ts';
 import { MAX_IMAGE } from '../../src/image-rules.ts';
-import type { LoadPlan, Note } from '../../src/types.ts';
+import type { LoadPlan, Note, SavePlan } from '../../src/types.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
 
@@ -18,7 +17,7 @@ const upload = async (browser: Browser, body: Uint8Array): Promise<string> =>
 const show = (browser: Browser, ...names: string[]) =>
   browser.json<Note>('/api/notes', {
     method: 'POST',
-    body: { title: 'With image', body: names.map((name) => `![](../images/${name})`).join('\n'), tags: [] },
+    body: { id: crypto.randomUUID(), title: 'With image', body: names.map((name) => `![](../images/${name})`).join('\n'), tags: [] },
   });
 const count = () => env.DB.prepare('SELECT count(*) AS n FROM images').first<number>('n');
 
@@ -61,34 +60,29 @@ describe('images', () => {
     expect((await post(browser, png(2))).status).toBe(507);
   });
 
-  it('are deleted after 30 days without a note, counted from when they were last used', async () => {
+  it('are deleted with the last note that shows them', async () => {
     const browser = await signedInBrowser();
-    const [used, unused] = [await upload(browser, png(1)), await upload(browser, png(2))];
-    const note = await show(browser, used);
-    const day = 24 * 60 * 60_000;
-    const names = async () => (await env.DB.prepare('SELECT id FROM images').all<{ id: string }>()).results.map((r) => `${r.id}.png`);
+    const names = [await upload(browser, png(1)), await upload(browser, png(2)), await upload(browser, png(3)), await upload(browser, png(4))];
+    const [own, shared, orphan, fresh] = names as [string, string, string, string];
+    await show(browser, shared);
+    const note = await show(browser, own, shared);
+    await env.DB.prepare('UPDATE images SET created_at = 1 WHERE id = ?').bind(orphan.slice(0, 40)).run();
+    const left = async () => (await env.DB.prepare('SELECT id FROM images').all<{ id: string }>()).results.map((r) => `${r.id}.png`).sort();
 
-    await runCleanup(env);
-    await runCleanup(env, Date.now() + 29 * day);
-    expect(await count()).toBe(2);
-    await runCleanup(env, Date.now() + 31 * day);
-    expect(await names()).toEqual([used]);
-
-    await env.DB.prepare("UPDATE notes SET body = '' WHERE id = ?").bind(note.id).run();
-    await runCleanup(env, Date.now() + 40 * day); // removed from the note just now
-    await env.DB.prepare('UPDATE notes SET body = ? WHERE id = ?').bind(used, note.id).run(); // undone
-    await runCleanup(env, Date.now() + 80 * day);
-    expect(await names()).toEqual([used]);
-    expect(unused).not.toBe(used);
+    await browser.request(`/api/notes/${note.id}`, { method: 'DELETE' });
+    expect(await left()).toEqual([...names].sort()); // the note can still be restored
+    await browser.request('/api/trash', { method: 'DELETE' });
+    expect(await left()).toEqual([shared, fresh].sort());
   });
 });
 
 describe('images on GitHub', () => {
   const save = async (browser: Browser) => {
-    for (const id of await browser.json<string[]>('/api/sync/save/images')) {
+    const plan = await browser.json<SavePlan>('/api/sync/save');
+    for (const id of plan.images) {
       expect((await browser.request(`/api/sync/save/images/${id}`, { method: 'POST' })).status).toBe(204);
     }
-    return browser.request('/api/sync/save', { method: 'POST' });
+    return browser.request(`/api/sync/save?commit=${plan.commit}`, { method: 'POST' });
   };
   const load = async (browser: Browser) => {
     const plan = await browser.json<LoadPlan>('/api/sync/load');
@@ -106,7 +100,7 @@ describe('images on GitHub', () => {
     await show(browser, ...names);
     expect((await save(browser)).status).toBe(204);
     for (const name of names) expect(github.files.has(`images/${name}`)).toBe(true);
-    expect(await browser.json('/api/sync/save/images')).toEqual([]);
+    expect((await browser.json('/api/sync/save')).images).toEqual([]);
 
     await env.DB.batch(['notes', 'images', 'sync_state'].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
     expect((await load(browser)).status).toBe(204);
@@ -125,7 +119,7 @@ describe('images on GitHub', () => {
     await save(browser);
     expect(github.files.has(`images/${dropped}`)).toBe(true);
     await browser.request(`/api/notes/${deleted.id}`, { method: 'DELETE' });
-    expect(await browser.json('/api/sync/save/images')).toEqual([]);
+    expect((await browser.json('/api/sync/save')).images).toEqual([]);
     await env.DB.prepare('DELETE FROM images').run(); // as after an interrupted load
     expect((await save(browser)).status).toBe(204);
     expect(github.files.has(`images/${kept}`)).toBe(true);
@@ -136,7 +130,7 @@ describe('images on GitHub', () => {
     const { github, browser } = await setup();
     const name = await upload(browser, png(1));
     await show(browser, name);
-    expect((await browser.request('/api/sync/save', { method: 'POST' })).status).toBe(502);
+    expect((await browser.request('/api/sync/save?commit=commit-1', { method: 'POST' })).status).toBe(502);
     expect(github.commits).toBe(1);
     github.isPrivate = false;
     expect((await browser.request(`/api/sync/save/images/${name.slice(0, 40)}`, { method: 'POST' })).status).toBe(502);

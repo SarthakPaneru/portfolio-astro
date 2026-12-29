@@ -2,7 +2,7 @@ import { parseContent } from './notes.ts';
 import type { Note, NoteBlog } from './types.ts';
 
 const FIELDS = ['id', 'title', 'tags', 'pinned', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'] as const;
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** A note as stored on GitHub. `version` stays out: it only orders saves inside the app. */
 export type NoteFile = Omit<Note, 'version'>;

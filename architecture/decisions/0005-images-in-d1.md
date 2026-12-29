@@ -16,7 +16,7 @@ Accepted by Sarthak, 2026-12-30: images only, on the free plan.
 - Uploads stop at 300 MB of images, which leaves room for notes in the free plan's
   [500 MB per database](https://developers.cloudflare.com/d1/platform/limits/).
 - GitHub holds only images shown by notes outside the trash.
-- Images that no note has used for 30 days are deleted by the daily cleanup.
+- An image is deleted together with the last note that shows it, when that note is deleted forever.
 
 **Alternatives.** Cloudflare R2 allows larger files and video, but needs an R2 subscription on the account.
 

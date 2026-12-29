@@ -1,4 +1,4 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { endSession, finishLogin, readSession, startLogin, type Fetcher, type LoginError, type Session } from './auth.ts';
 import { listPosts, publish, unpublish, uploadBlogImage } from './blog.ts';
@@ -6,9 +6,11 @@ import type { BlogPost } from './blog-post.ts';
 import { SyncError } from './github.ts';
 import { imageId } from './image-rules.ts';
 import { ImageError, readImage, storeImage } from './images.ts';
+import { UUID } from './note-file.ts';
 import { isView, NoteStore, parseContent } from './notes.ts';
 import { appPage, loginPage } from './pages.ts';
-import { downloadImage, imagesToUpload, loadFromGitHub, planLoad, saveToGitHub, syncStatus, uploadImage } from './sync.ts';
+import { downloadImage, loadFromGitHub, planLoad, planSave, saveToGitHub, syncStatus, uploadImage } from './sync.ts';
+import { deleteForever } from './trash.ts';
 
 type AppEnv = { Bindings: Env; Variables: { session: Session } };
 
@@ -126,10 +128,20 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     return c.json(await store(c).list(view, search, c.req.query('tag') ?? ''));
   });
 
+  type SaveResult = Awaited<ReturnType<NoteStore['update']>>;
+  const savedNote = (c: Context<AppEnv>, result: SaveResult, status: 200 | 201) => {
+    if (!result) return c.json(missing, 404);
+    if (result.conflict) return c.json({ error: 'This note was changed somewhere else.', current: result.note }, 409);
+    return c.json(result.note, status);
+  };
+
   app.post('/api/notes', async (c) => {
-    const content = parseContent(await readJson(c.req.raw));
+    const input = await readJson(c.req.raw);
+    const content = parseContent(input);
     if (typeof content === 'string') return c.json({ error: content }, 400);
-    return c.json(await store(c).create(content), 201);
+    const { id } = input as { id?: unknown };
+    if (typeof id !== 'string' || !UUID.test(id)) return c.json({ error: 'The note id is missing.' }, 400);
+    return savedNote(c, await store(c).create(id, content), 201);
   });
 
   app.get('/api/notes/:id', async (c) => {
@@ -144,10 +156,7 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     const { version } = input as { version?: unknown };
     if (typeof version !== 'number') return c.json({ error: 'The note version is missing.' }, 400);
 
-    const result = await store(c).update(c.req.param('id'), version, content);
-    if (!result) return c.json(missing, 404);
-    if (result.conflict) return c.json({ error: 'This note was changed somewhere else.', current: result.note }, 409);
-    return c.json(result.note);
+    return savedNote(c, await store(c).update(c.req.param('id'), version, content), 200);
   });
 
   app.patch('/api/notes/:id', async (c) => {
@@ -165,6 +174,15 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
   app.post('/api/notes/:id/restore', async (c) =>
     (await store(c).restore(c.req.param('id'))) ? c.body(null, 204) : c.json(missing, 404),
   );
+
+  app.delete('/api/trash', async (c) => {
+    await deleteForever(c.env, c.get('session').subject, null);
+    return c.body(null, 204);
+  });
+  app.delete('/api/trash/:id', async (c) => {
+    const deleted = await deleteForever(c.env, c.get('session').subject, c.req.param('id'));
+    return deleted > 0 ? c.body(null, 204) : c.json(missing, 404);
+  });
 
   app.post('/api/images', async (c) => {
     const bytes = new Uint8Array(await c.req.raw.arrayBuffer());
@@ -196,14 +214,14 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
   });
 
   app.get('/api/sync', async (c) => c.json(await syncStatus(c.env, c.get('session').subject)));
-  app.get('/api/sync/save/images', async (c) => c.json(await imagesToUpload(c.env, fetcher, c.get('session').subject)));
+  app.get('/api/sync/save', async (c) => c.json(await planSave(c.env, fetcher, c.get('session').subject)));
   app.post('/api/sync/save/images/:id', async (c) => {
     await uploadImage(c.env, fetcher, c.get('session').subject, c.req.param('id'));
     return c.body(null, 204);
   });
   app.post('/api/sync/save', async (c) => {
-    const overwrite = c.req.query('overwrite') === 'true';
-    await saveToGitHub(c.env, fetcher, c.get('session').subject, overwrite);
+    // The commit from the plan the owner approved.
+    await saveToGitHub(c.env, fetcher, c.get('session').subject, c.req.query('commit') ?? '');
     return c.body(null, 204);
   });
   app.get('/api/sync/load', async (c) => c.json(await planLoad(c.env, fetcher, c.get('session').subject)));

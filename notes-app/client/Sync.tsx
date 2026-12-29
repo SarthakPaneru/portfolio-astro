@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, type LoadPlan, type NoteSummary, type SyncStatus } from './api.ts';
+import { api, ApiError, type LoadPlan, type NoteSummary, type SavePlan, type SyncStatus } from './api.ts';
 
 type Props = {
   /** The status is checked again whenever the list is reloaded. */
@@ -43,23 +43,19 @@ export default function Sync({ notes, flush, onBeforeLoad, onLoaded }: Props) {
 
   const save = () =>
     run('save', async () => {
-      await eachImage(await api.imagesToSave(), api.saveImage);
-      try {
-        await api.saveToGitHub(false);
-      } catch (err) {
-        if (!(err instanceof ApiError) || err.status !== 409) throw err;
-        const question = `${err.message}\n\nReplace them with the notes in this app? To keep them, cancel and use “Load from GitHub” first.`;
-        if (!confirm(question)) return null;
-        await api.saveToGitHub(true);
-      }
-      return 'Saved to GitHub.';
+      const plan = await api.planSave();
+      const nothingToDo = plan.added.length + plan.updated.length + plan.removed.length + plan.images.length === 0;
+      if (!nothingToDo && !confirm(describeSave(plan))) return null;
+      await eachImage(plan.images, api.saveImage);
+      await api.saveToGitHub(plan.commit);
+      return nothingToDo ? 'Nothing new to save.' : 'Saved to GitHub.';
     });
 
   const load = () =>
     run('load', async () => {
       const plan = await api.planLoad();
       const nothingToDo = plan.added.length + plan.replaced.length + plan.images.length === 0;
-      if (!nothingToDo && !confirm(describe(plan))) return null;
+      if (!nothingToDo && !confirm(describeLoad(plan))) return null;
       if (!(await flush())) throw new ApiError(0, 'The open note could not be saved, so nothing was loaded.');
       if (!nothingToDo) onBeforeLoad();
       await eachImage(plan.images, api.loadImage);
@@ -98,19 +94,36 @@ export default function Sync({ notes, flush, onBeforeLoad, onLoaded }: Props) {
 
 const count = (n: number) => (n === 1 ? '1 note' : `${n} notes`);
 
-function describe({ added, replaced, images }: LoadPlan): string {
-  const list = (titles: string[]) =>
-    titles.slice(0, 8).map((title) => `\n  • ${title}`).join('') + (titles.length > 8 ? `\n  • and ${titles.length - 8} more` : '');
+const list = (titles: string[]) =>
+  titles.slice(0, 8).map((title) => `\n  • ${title}`).join('') + (titles.length > 8 ? `\n  • and ${titles.length - 8} more` : '');
+const addsImages = (images: string[]) => images.length > 0 && `Adds ${images.length === 1 ? '1 image' : `${images.length} images`}.`;
+const paragraphs = (parts: (string | false | 0)[]) => parts.filter(Boolean).join('\n\n');
+
+function describeSave({ added, updated, removed, images, changedElsewhere }: SavePlan): string {
+  const deleted = removed.filter((note) => !note.onlyOnGitHub).map((note) => note.title);
+  const unknown = removed.filter((note) => note.onlyOnGitHub).map((note) => note.title);
+  return paragraphs([
+    'Save to GitHub?',
+    added.length && `Adds ${count(added.length)}:${list(added)}`,
+    updated.length && `Updates ${count(updated.length)}:${list(updated)}`,
+    deleted.length && `Removes ${count(deleted.length)} you deleted here:${list(deleted)}`,
+    addsImages(images),
+    unknown.length &&
+      `WARNING: removes ${count(unknown.length)} that ${unknown.length === 1 ? 'is' : 'are'} on GitHub but not in this app:${list(unknown)}`,
+    changedElsewhere &&
+      'GitHub also has changes that were not made by this app. Saving replaces them. To keep them, cancel and use “Load from GitHub” first.',
+  ]);
+}
+
+function describeLoad({ added, replaced, images }: LoadPlan): string {
   const lost = replaced.filter((note) => note.unsynced).map((note) => note.title);
   const safe = replaced.filter((note) => !note.unsynced).map((note) => note.title);
-  return [
+  return paragraphs([
     'Load from GitHub?',
     added.length && `Adds ${count(added.length)}:${list(added)}`,
     safe.length && `Updates ${count(safe.length)}:${list(safe)}`,
     lost.length && `WARNING: replaces ${count(lost.length)} with changes that are not on GitHub. Those changes will be lost:${list(lost)}`,
-    images.length && `Adds ${images.length === 1 ? '1 image' : `${images.length} images`}.`,
+    addsImages(images),
     'Notes that are only in this app are kept.',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ]);
 }

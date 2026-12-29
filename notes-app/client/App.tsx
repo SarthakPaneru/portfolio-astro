@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Note, type NoteSummary, type View } from './api.ts';
 import BlogPost from './BlogPost.tsx';
 import Editor, { type EditorHandle } from './Editor.tsx';
+import { plainText } from './plainText.ts';
 import { newestFirst, toPost, type Post } from './posts.ts';
 import Sync from './Sync.tsx';
 
@@ -15,9 +16,20 @@ const VIEWS: { view: Tab; label: string; empty: string }[] = [
   { view: 'blog', label: 'Blog', empty: 'There are no posts on the site yet.' },
 ];
 
-/** A preview without Markdown symbols or image links, which may be cut off at the end. */
-const plainText = (markdown: string) =>
-  markdown.replace(/!\[[^\]]*(\](\([^)]*\)?)?)?/g, ' ').replace(/[#*_`>|\-\s]+/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+/** A note that exists only on this screen. It is stored, and gets version 1, once something is written in it. */
+const newNote = (): Note => ({
+  id: crypto.randomUUID(),
+  title: '',
+  body: '',
+  tags: [],
+  pinned: false,
+  version: 0,
+  createdAt: 0,
+  updatedAt: 0,
+  archivedAt: null,
+  deletedAt: null,
+  blog: null,
+});
 
 export default function App() {
   const [email, setEmail] = useState('');
@@ -64,7 +76,7 @@ export default function App() {
   const show = useCallback((next: Note | null) => {
     setPost(null);
     setNote(next);
-    history.replaceState(null, '', next ? `#${next.id}` : '/');
+    history.replaceState(null, '', next && next.version > 0 ? `#${next.id}` : '/');
   }, []);
 
   useEffect(() => {
@@ -101,8 +113,7 @@ export default function App() {
 
   const create = () =>
     afterSaving(async () => {
-      show(await api.create({ title: 'Untitled note', body: '', tags: [] }));
-      if (view === 'active' && !search && !tag) return refresh();
+      show(newNote());
       setSearch('');
       setTag('');
       setView('active');
@@ -115,11 +126,22 @@ export default function App() {
       await refresh();
     });
 
-  const trash = ({ id, title, blog }: Note) => {
+  const trash = ({ id, title, blog, version }: Note) => {
+    if (version === 0) return show(null); // never stored, so there is nothing to put in the trash
     const stillPublic = blog ? '\n\nIts blog post stays public. To remove that too, unpublish it first.' : '';
-    if (!confirm(`Move “${title}” to the trash? It is deleted for good after 30 days.${stillPublic}`)) return;
+    if (!confirm(`Move “${title}” to the trash? You can restore it from there.${stillPublic}`)) return;
     void attempt(async () => {
       await api.trash(id);
+      show(null);
+      await refresh();
+    });
+  };
+
+  const removeForever = (question: string, action: () => Promise<void>) => {
+    const github = 'If it was saved to GitHub before, the next “Save to GitHub” removes it there too, except from the history.';
+    if (!confirm(`${question}\n\nThis cannot be undone. ${github}`)) return;
+    void attempt(async () => {
+      await action();
       show(null);
       await refresh();
     });
@@ -142,6 +164,7 @@ export default function App() {
   const onSaved = useCallback(
     (saved: Note) => {
       setNote((open) => (open?.id === saved.id ? saved : open));
+      if (saved.version === 1) history.replaceState(null, '', `#${saved.id}`); // just stored, so a reload can find it
       void refresh();
     },
     [refresh],
@@ -197,6 +220,19 @@ export default function App() {
             ))}
           </div>
         )}
+        {view === 'trash' && notes !== null && notes.length > 0 && !search && (
+          <button
+            className="danger"
+            onClick={() =>
+              removeForever(
+                notes.length === 1 ? 'Delete the note in the trash forever?' : `Delete all ${notes.length} notes in the trash forever?`,
+                api.emptyTrash,
+              )
+            }
+          >
+            Empty trash
+          </button>
+        )}
         <ul className="list">
           {view === 'blog' &&
             shownPosts?.map((p) => (
@@ -246,6 +282,7 @@ export default function App() {
             onFlags={(flags) => setFlags(note.id, flags)}
             onTrash={() => trash(note)}
             onRestore={() => restore(note.id)}
+            onDeleteForever={() => removeForever(`Delete “${note.title}” forever?`, () => api.deleteForever(note.id))}
           />
         ) : post ? (
           <BlogPost

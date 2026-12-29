@@ -36,5 +36,17 @@ export type BlogFile = { slug: string; text: string; noteId: string | null; isMd
 
 /** `unsynced` counts notes with changes that are not on GitHub yet. */
 export type SyncStatus = { unsynced: number; lastSavedAt: number | null };
+/**
+ * What "Save to GitHub" would do. `onlyOnGitHub` marks a note the app does not have at all, and `changedElsewhere`
+ * means the repo has commits this app did not make.
+ */
+export type SavePlan = {
+  commit: string;
+  added: string[];
+  updated: string[];
+  removed: { title: string; onlyOnGitHub: boolean }[];
+  images: string[];
+  changedElsewhere: boolean;
+};
 /** What "Load from GitHub" would do. `unsynced` marks a note whose changes in the app would be lost. */
 export type LoadPlan = { commit: string; added: string[]; replaced: { title: string; unsynced: boolean }[]; images: string[] };

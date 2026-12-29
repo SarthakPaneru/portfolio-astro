@@ -13,7 +13,8 @@ still private before every sync.
 
 **Safeguards.**
 
-- Saving asks first if the repo has commits the app did not make, such as an edit on github.com.
+- Saving first lists the notes it will add, update and remove, and waits for a yes. It warns about notes that exist only
+  on GitHub, and about commits the app did not make, such as an edit on github.com.
 - An app with no notes can never empty the repo.
 - Loading keeps notes that exist only in the app, and warns by name when it would replace unsaved changes.
 - If any file cannot be read, loading changes nothing and names the file.

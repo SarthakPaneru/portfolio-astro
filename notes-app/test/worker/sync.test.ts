@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { gitBlobSha } from '../../src/github.ts';
-import type { LoadPlan, Note } from '../../src/types.ts';
+import type { LoadPlan, Note, SavePlan } from '../../src/types.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
 
@@ -12,11 +12,16 @@ async function setup() {
   return { github, browser: await signedInBrowser(github.fetcher) };
 }
 const create = (browser: Browser, body: Record<string, unknown> = {}) =>
-  browser.json<Note>('/api/notes', { method: 'POST', body: { title: 'Note', body: '', tags: [], ...body } });
+  browser.json<Note>('/api/notes', { method: 'POST', body: { id: crypto.randomUUID(), title: 'Note', body: '', tags: [], ...body } });
 const update = (browser: Browser, note: Note, body: string) =>
   browser.json<Note>(`/api/notes/${note.id}`, { method: 'PUT', body: { ...note, body } });
-const save = (browser: Browser, overwrite = false) =>
-  browser.request(`/api/sync/save?overwrite=${overwrite}`, { method: 'POST' });
+const planSave = (browser: Browser) => browser.json<SavePlan>('/api/sync/save');
+const save = async (browser: Browser, commit?: string) => {
+  const check = await browser.request('/api/sync/save');
+  if (!check.ok) return check;
+  const approved = commit ?? ((await check.json()) as SavePlan).commit;
+  return browser.request(`/api/sync/save?commit=${approved}`, { method: 'POST' });
+};
 const plan = (browser: Browser) => browser.json<LoadPlan>('/api/sync/load');
 const load = async (browser: Browser, commit?: string) =>
   browser.request(`/api/sync/load?commit=${commit ?? (await plan(browser)).commit}`, { method: 'POST' });
@@ -82,15 +87,63 @@ describe('saving to GitHub', () => {
     expect(await unsynced(browser)).toBe(1);
   });
 
-  it('asks before replacing changes made on GitHub', async () => {
+  it('says what it would do, and does nothing until approved', async () => {
+    const { github, browser } = await setup();
+    const [changed, deleted] = [await create(browser, { title: 'Changed' }), await create(browser, { title: 'Deleted' })];
+    await create(browser, { title: 'Same' });
+    await save(browser);
+    await update(browser, changed, 'new text');
+    await browser.request(`/api/notes/${deleted.id}`, { method: 'DELETE' });
+    await create(browser, { title: 'New' });
+
+    const before = new Map(github.files);
+    expect(await planSave(browser)).toEqual({
+      commit: 'commit-2',
+      added: ['New'],
+      updated: ['Changed'],
+      removed: [{ title: 'Deleted', onlyOnGitHub: false }],
+      images: [],
+      changedElsewhere: false,
+    });
+    expect(github.files).toEqual(before);
+    expect(await unsynced(browser)).toBe(3);
+
+    await save(browser);
+    expect(await planSave(browser)).toMatchObject({ added: [], updated: [], removed: [], changedElsewhere: false });
+  });
+
+  it('names notes that were pushed to GitHub but never loaded, before removing them', async () => {
+    const { github, browser } = await setup();
+    const note = await create(browser, { title: 'Known' });
+    await save(browser);
+    const other = note.id.replace(/^.{8}/, '12345678');
+    const known = github.files.get(file(note)) as string;
+    github.files.set(`notes/${other}.md`, known.replace(note.id, other).replace('"Known"', '"Pushed from laptop"'));
+    github.files.set('notes/broken.md', 'no header');
+    github.commits += 1;
+
+    expect(await planSave(browser)).toMatchObject({
+      removed: [
+        { title: 'Pushed from laptop', onlyOnGitHub: true },
+        { title: 'notes/broken.md', onlyOnGitHub: true },
+      ],
+      changedElsewhere: true,
+    });
+    expect(github.files.has(`notes/${other}.md`)).toBe(true);
+  });
+
+  it('refuses if GitHub changed after the plan was shown', async () => {
     const { github, browser } = await setup();
     const note = await create(browser, { body: 'original' });
     await save(browser);
+    const { commit } = await planSave(browser);
     github.edit(file(note), (text) => text.replace('original', 'edited on GitHub'));
-    await create(browser);
-    expect((await save(browser)).status).toBe(409);
+    expect((await save(browser, commit)).status).toBe(409);
+    expect((await browser.request('/api/sync/save', { method: 'POST' })).status).toBe(409);
     expect(github.files.get(file(note))).toContain('edited on GitHub');
-    expect((await save(browser, true)).status).toBe(204);
+
+    expect(await planSave(browser)).toMatchObject({ updated: ['Note'], changedElsewhere: true });
+    expect((await save(browser)).status).toBe(204); // approved with that warning
     expect(github.files.get(file(note))).toContain('original');
   });
 
@@ -99,7 +152,7 @@ describe('saving to GitHub', () => {
     const note = await create(browser);
     await save(browser);
     await env.DB.prepare('DELETE FROM notes').run();
-    expect((await save(browser, true)).status).toBe(502);
+    expect((await save(browser)).status).toBe(502);
     expect(github.files.has(file(note))).toBe(true);
   });
 

@@ -55,11 +55,12 @@ a note completely or not at all.
 ## Behaviour worth knowing
 
 - Notes are edited as rich text or as Markdown, and always stored as Markdown.
+- A new note is stored only once it has a title or text. Without a title, its first line is used.
 - Edits save about a second after typing stops. If saving fails, the text stays on screen and leaving the note is blocked.
 - If a note changed in another tab or device, the app asks which version to keep.
 - *Save to GitHub* and *Load from GitHub* are the only ways notes move between the app and the repo.
-- Deleted notes stay in the trash for 30 days, then a daily cleanup purges them. This cleanup is the only scheduled job
-  and never contacts GitHub. Saving to GitHub leaves deleted notes out, though that repo's history keeps earlier text.
+- Deleted notes stay in the trash until they are restored or deleted forever by hand. Nothing in the app is scheduled.
+  Saving to GitHub leaves deleted notes out, though that repo's history keeps earlier text.
 - A note can be published to the blog as a copy. Later edits stay private until the post is updated.
 - Images can be picked, pasted or dropped into a note. They are shrunk first and stored privately.
 - Images from other websites do not load in notes, because loading them would reveal when a note is read.
