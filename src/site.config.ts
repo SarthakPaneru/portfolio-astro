@@ -28,8 +28,8 @@ export const NAV = [
 // https://giscus.app after enabling Discussions on the repo. Comments stay
 // hidden until repoId and categoryId are set.
 export const GISCUS = {
-  repo: 'SarthakPaneru/sarthak-site' as `${string}/${string}`,
-  repoId: '',
+  repo: 'SarthakPaneru/portfolio-astro' as `${string}/${string}`,
+  repoId: 'R_kgDOWmk-JQ',
   category: 'Comments',
-  categoryId: '',
+  categoryId: 'DIC_kwDOWmk-Jc4DOryP',
 };
