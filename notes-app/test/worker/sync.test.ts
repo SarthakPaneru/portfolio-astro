@@ -45,12 +45,26 @@ describe('saving to GitHub', () => {
     expect(await unsynced(browser)).toBe(2);
     await save(browser);
     expect(github.files.get(file(first))).toContain('two');
-    expect(github.files.has(file(second))).toBe(true); // still in the trash
-
-    await env.DB.prepare('DELETE FROM notes WHERE id = ?').bind(second.id).run();
-    await save(browser);
     expect(github.files.has(file(second))).toBe(false);
     expect(github.files.get('README.md')).toBe('hello');
+    expect(await unsynced(browser)).toBe(0);
+
+    // Loading leaves it in the trash, and taking it out of the trash puts it back on GitHub.
+    await load(browser);
+    expect((await browser.json(`/api/notes/${second.id}`)).deletedAt).not.toBeNull();
+    expect(await unsynced(browser)).toBe(0);
+    await browser.request(`/api/notes/${second.id}/restore`, { method: 'POST' });
+    await save(browser);
+    expect(github.files.has(file(second))).toBe(true);
+  });
+
+  it('empties GitHub when every note was deleted on purpose', async () => {
+    const { github, browser } = await setup();
+    const note = await create(browser);
+    await save(browser);
+    await browser.request(`/api/notes/${note.id}`, { method: 'DELETE' });
+    expect((await save(browser)).status).toBe(204);
+    expect([...github.files.keys()]).toEqual(['README.md']);
   });
 
   it('never contacts GitHub unless asked', async () => {
@@ -118,8 +132,6 @@ describe('loading from GitHub', () => {
     for (let i = 0; i < 4; i++) await create(browser, { title: `Long ${i}`, body: `x${"🎉'क\n".repeat(39_000)}` });
     const archived = await create(browser, { title: 'Archived' });
     await browser.json(`/api/notes/${archived.id}`, { method: 'PATCH', body: { archived: true, pinned: true } });
-    const trashed = await create(browser, { title: 'Trashed' });
-    await browser.request(`/api/notes/${trashed.id}`, { method: 'DELETE' });
 
     const columns = 'id, owner_subject, title, body, tags, pinned, created_at, updated_at, archived_at, deleted_at';
     const everything = () => env.DB.prepare(`SELECT ${columns} FROM notes ORDER BY id`).all().then((r) => r.results);
@@ -129,7 +141,7 @@ describe('loading from GitHub', () => {
     for (const truncate of [false, true]) {
       github.truncate = truncate;
       await env.DB.batch([env.DB.prepare('DELETE FROM notes'), env.DB.prepare('DELETE FROM sync_state')]);
-      expect((await plan(browser)).added).toHaveLength(7);
+      expect((await plan(browser)).added).toHaveLength(6);
       expect((await load(browser)).status).toBe(204);
       expect(await everything()).toEqual(before);
       expect(await unsynced(browser)).toBe(0);

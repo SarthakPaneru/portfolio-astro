@@ -117,11 +117,15 @@ describe('images on GitHub', () => {
     expect(github.commits).toBe(commits);
   });
 
-  it('leave GitHub once deleted here, but not while a saved note still shows them', async () => {
+  it('leave GitHub with the last note that shows them, but not just because the app lost them', async () => {
     const { github, browser } = await setup();
     const [kept, dropped] = [await upload(browser, png(1)), await upload(browser, png(2))];
     await show(browser, kept);
+    const deleted = await show(browser, kept, dropped);
     await save(browser);
+    expect(github.files.has(`images/${dropped}`)).toBe(true);
+    await browser.request(`/api/notes/${deleted.id}`, { method: 'DELETE' });
+    expect(await browser.json('/api/sync/save/images')).toEqual([]);
     await env.DB.prepare('DELETE FROM images').run(); // as after an interrupted load
     expect((await save(browser)).status).toBe(204);
     expect(github.files.has(`images/${kept}`)).toBe(true);
