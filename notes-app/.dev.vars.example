@@ -1,0 +1,8 @@
+# Copy to .dev.vars (git-ignored) for local development.
+APP_ORIGIN=http://localhost:8787
+OWNER_EMAIL=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# owner/name of the private backup repo, and a fine-grained token limited to it
+GITHUB_BACKUP_REPO=
+GITHUB_BACKUP_TOKEN=

@@ -10,6 +10,8 @@ export const SITE = {
   email: 'sarthak.paneru007@gmail.com',
   resumePdf: '/resume.pdf',
   postsPerPage: 10,
+  // Separate app with its own sign-in; see notes-app/.
+  notesUrl: 'https://notes.sarthakpaneru.com.np/',
 };
 
 export const SOCIALS = [

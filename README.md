@@ -35,6 +35,9 @@ npm run preview  # serve dist/ (search works here, not in dev)
 | Post frontmatter schema | `src/content.config.ts` |
 | Colors, fonts, spacing | `src/styles/global.css` |
 
+Private notes are a separate app in [`notes-app/`](notes-app/README.md), with its own sign-in and deployment.
+Architecture notes are in [`architecture/`](architecture/current-state.md).
+
 ## Writing a post
 
 Create `src/content/blog/my-post.md` (served at `/blog/my-post/`):

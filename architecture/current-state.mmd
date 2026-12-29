@@ -1,0 +1,21 @@
+flowchart LR
+    visitor([Visitor browser])
+    dev([Sarthak's laptop])
+
+    subgraph cf[Cloudflare zone: sarthakpaneru.com.np]
+        edge[Proxy, TLS, Rocket Loader,<br/>email obfuscation]
+    end
+
+    subgraph gh[GitHub]
+        repo[portfolio-astro repo<br/>main branch]
+        actions[Actions: deploy.yml<br/>check, build, deploy]
+        pages[GitHub Pages<br/>static files]
+        disc[(Discussions<br/>category: Comments)]
+    end
+
+    giscus[giscus.app iframe]
+
+    visitor -->|HTTPS| edge --> pages
+    visitor -.->|only on published posts, none yet| giscus
+    giscus -.-> disc
+    dev -->|git push| repo --> actions --> pages

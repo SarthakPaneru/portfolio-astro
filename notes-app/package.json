@@ -1,0 +1,38 @@
+{
+  "name": "notes-app",
+  "private": true,
+  "type": "module",
+  "version": "0.0.1",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "npm run build:client && wrangler dev --host localhost:8787",
+    "build:client": "vite build",
+    "check": "wrangler types && tsc -p tsconfig.json && tsc -p client/tsconfig.json",
+    "types": "wrangler types",
+    "test": "npm run build:client && vitest run",
+    "migrate:local": "wrangler d1 migrations apply notes --local",
+    "migrate:remote": "wrangler d1 migrations apply notes --remote",
+    "deploy": "npm run build:client && wrangler deploy"
+  },
+  "dependencies": {
+    "hono": "^5.0.6",
+    "oauth4webapi": "^3.8.9"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,21 @@
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: './wrangler.jsonc' },
+      miniflare: {
+        bindings: {
+          TEST_MIGRATIONS: await readD1Migrations('./migrations'),
+          APP_ORIGIN: 'https://notes.test',
+          OWNER_EMAIL: 'owner@example.com',
+          GOOGLE_CLIENT_ID: 'client-id',
+          GOOGLE_CLIENT_SECRET: 'client-secret',
+          GITHUB_BACKUP_REPO: 'owner/notes-backup',
+          GITHUB_BACKUP_TOKEN: 'github-token',
+        },
+      },
+    })),
+  ],
+});
