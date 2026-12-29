@@ -40,7 +40,7 @@ Architecture notes are in [`architecture/`](architecture/current-state.md).
 
 ## Writing a post
 
-Create `src/content/blog/my-post.md` (served at `/blog/my-post/`):
+Publish a note from the [notes app](notes-app/README.md#publishing-to-the-blog), or create `src/content/blog/my-post.md` (served at `/blog/my-post/`):
 
 ```yaml
 ---

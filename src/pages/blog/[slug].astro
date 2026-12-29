@@ -103,7 +103,8 @@ const shareUrl = new URL(Astro.url.pathname, Astro.site).toString();
       {
         commentsEnabled && (
           <section class="comments" aria-label="Comments">
-            <Comments client:visible />
+            {/* Not client:visible: the widget is empty until it loads, so it would never count as visible. */}
+            <Comments client:only="react" />
           </section>
         )
       }

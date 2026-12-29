@@ -6,3 +6,5 @@ GOOGLE_CLIENT_SECRET=
 # owner/name of the private backup repo, and a fine-grained token limited to it
 GITHUB_BACKUP_REPO=
 GITHUB_BACKUP_TOKEN=
+# fine-grained token limited to the public site's repo; leave empty to turn publishing off
+GITHUB_BLOG_TOKEN=

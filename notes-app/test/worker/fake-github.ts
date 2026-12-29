@@ -2,8 +2,10 @@ import { expect } from 'vitest';
 import type { Fetcher } from '../../src/auth.ts';
 import { gitBlobSha } from '../../src/github.ts';
 
-/** An in-memory private repo behind the few GitHub endpoints the sync uses. */
+/** An in-memory repo behind the few GitHub endpoints the app uses. */
 export class FakeGitHub {
+  private readonly name: string;
+  private readonly token: string;
   isPrivate = true;
   status = 200;
   truncate = false;
@@ -14,11 +16,16 @@ export class FakeGitHub {
   onCommit = async () => {};
   private pending = new Map<string, string | Uint8Array>();
 
+  constructor(name = 'owner/notes-backup', token = 'github-token') {
+    this.name = name;
+    this.token = token;
+  }
+
   fetcher: Fetcher = async (input, init) => {
     this.requests += 1;
-    const path = String(input).replace('https://api.github.com', '').replace('/repos/owner/notes-backup', '');
+    const path = String(input).replace('https://api.github.com', '').replace(`/repos/${this.name}`, '');
     if (this.status !== 200) return Response.json({}, { status: this.status });
-    expect(new Headers(init!.headers).get('authorization')).toBe('Bearer github-token');
+    expect(new Headers(init!.headers).get('authorization')).toBe(`Bearer ${this.token}`);
     const shas = async () => Promise.all([...this.files].map(async ([p, text]) => [p, await gitBlobSha(text), text] as const));
     const head = `commit-${this.commits}`;
 
@@ -37,7 +44,7 @@ export class FakeGitHub {
 
     const body = JSON.parse(String(init!.body));
     if (path === '/graphql') {
-      expect(body.variables).toEqual({ owner: 'owner', name: 'notes-backup' });
+      expect(body.variables).toEqual({ owner: 'owner', name: this.name.split('/')[1] });
       const known = new Map((await shas()).map(([, sha, text]) => [sha, String(text)]));
       const fields = [...body.query.matchAll(/(f\d+): object\(oid: "(\w+)"\)/g)].map(([, name, sha]) => [
         name,

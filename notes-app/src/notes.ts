@@ -1,4 +1,4 @@
-import type { Note, NoteContent, NoteSummary, View } from './types.ts';
+import type { Note, NoteBlog, NoteContent, NoteSummary, View } from './types.ts';
 
 export const MAX_TITLE = 200;
 export const MAX_BODY = 200_000;
@@ -16,9 +16,10 @@ export type NoteRow = {
   updated_at: number;
   archived_at: number | null;
   deleted_at: number | null;
+  blog: string | null;
 };
 
-const COLUMNS = 'id, title, body, tags, pinned, version, created_at, updated_at, archived_at, deleted_at';
+const COLUMNS = 'id, title, body, tags, pinned, version, created_at, updated_at, archived_at, deleted_at, blog';
 
 const VIEWS: Record<View, string> = {
   active: 'deleted_at IS NULL AND archived_at IS NULL',
@@ -39,6 +40,7 @@ export const toNote = (row: NoteRow): Note => ({
   updatedAt: row.updated_at,
   archivedAt: row.archived_at,
   deletedAt: row.deleted_at,
+  blog: row.blog === null ? null : JSON.parse(row.blog),
 });
 
 /** Returns cleaned content, or a message describing the first problem. */
@@ -81,7 +83,7 @@ export class NoteStore {
     // instr() rather than LIKE: D1 caps LIKE patterns at 50 bytes, about 16 Devanagari characters.
     const { results } = await this.db
       .prepare(
-        `SELECT id, title, substr(body, 1, 200) AS excerpt, tags, pinned, updated_at
+        `SELECT id, title, substr(body, 1, 200) AS excerpt, tags, pinned, updated_at, blog IS NOT NULL AS is_public
            FROM notes
           WHERE owner_subject = ?1 AND ${VIEWS[view]}
             AND (?2 = '' OR instr(lower(title), lower(?2)) > 0 OR instr(lower(body), lower(?2)) > 0)
@@ -89,7 +91,7 @@ export class NoteStore {
           ORDER BY pinned DESC, updated_at DESC`,
       )
       .bind(this.owner, search, tag)
-      .all<Pick<NoteRow, 'id' | 'title' | 'tags' | 'pinned' | 'updated_at'> & { excerpt: string }>();
+      .all<Pick<NoteRow, 'id' | 'title' | 'tags' | 'pinned' | 'updated_at'> & { excerpt: string; is_public: number }>();
     return results.map((row) => ({
       id: row.id,
       title: row.title,
@@ -97,6 +99,7 @@ export class NoteStore {
       tags: JSON.parse(row.tags),
       pinned: row.pinned === 1,
       updatedAt: row.updated_at,
+      isPublic: row.is_public === 1,
     }));
   }
 
@@ -165,6 +168,22 @@ export class NoteStore {
       .bind(toFlag(flags.pinned), toFlag(flags.archived), Date.now(), id, this.owner)
       .first<NoteRow>();
     return row && toNote(row);
+  }
+
+  /** Records what is public. Leaves `version` and `updated_at` alone, because the text did not change. */
+  async setBlog(id: string, blog: NoteBlog): Promise<Note | null> {
+    const row = await this.db
+      .prepare(`UPDATE notes SET blog = ?, unsynced = 1 WHERE id = ? AND owner_subject = ? RETURNING ${COLUMNS}`)
+      .bind(JSON.stringify(blog), id, this.owner)
+      .first<NoteRow>();
+    return row && toNote(row);
+  }
+
+  async clearBlog(slug: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE notes SET blog = NULL, unsynced = 1 WHERE owner_subject = ? AND blog ->> '$.slug' = ?")
+      .bind(this.owner, slug)
+      .run();
   }
 
   async trash(id: string): Promise<boolean> {

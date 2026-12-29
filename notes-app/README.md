@@ -53,6 +53,7 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GITHUB_BACKUP_REPO     # SarthakPaneru/notes-backup
 npx wrangler secret put GITHUB_BACKUP_TOKEN
+npx wrangler secret put GITHUB_BLOG_TOKEN      # see "Publishing to the blog"
 
 npm run deploy
 ```
@@ -87,6 +88,22 @@ Run the migration first. It does nothing if there is no new one.
 npm run migrate:remote
 npm run deploy
 ```
+
+## Publishing to the blog
+
+**Publish to blog** puts a copy of the open note on the public site. You see exactly what becomes public and confirm it.
+The site rebuilds in about a minute. The **Blog** tab lists every post on the site.
+
+Setup, once:
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for `portfolio-astro` only,
+   with only the **Contents: Read and write** permission.
+2. Run `npx wrangler secret put GITHUB_BLOG_TOKEN`.
+
+Publishing commits to `main` of the site's repo, so run `git pull` before working on the site.
+
+If a post does not appear, open the repo's **Actions** tab on GitHub. If the build failed, unpublish the post and the
+site recovers.
 
 ## Images
 
@@ -138,5 +155,5 @@ npx wrangler d1 execute notes --remote --command "DELETE FROM notes; DELETE FROM
 | Google shows `redirect_uri_mismatch` | The redirect URI in the Google console is not exactly the one above |
 | "This Google account does not have access" for your own account | `OWNER_EMAIL` is wrong, or another account is already pinned |
 | "Cross-site request blocked" locally | Start with `npm run dev`; plain `wrangler dev` rewrites the `Origin` header |
-| Sync: "the token is invalid or expired" | Create a new token and run `npx wrangler secret put GITHUB_BACKUP_TOKEN` |
+| "The token is invalid or expired" | Create a new token, then run `npx wrangler secret put GITHUB_BACKUP_TOKEN` for sync, or `GITHUB_BLOG_TOKEN` for publishing |
 | Sync: "the repository is empty" | Add a README to `notes-backup` |

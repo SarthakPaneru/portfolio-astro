@@ -1,5 +1,5 @@
 import { gitBlobSha } from './github.ts';
-import { MAX_IMAGE } from './image-limits.ts';
+import { MAX_IMAGE } from './image-rules.ts';
 
 const MAX_TOTAL = 300_000_000; // about 400 MB as base64, leaving room for notes in the free 500 MB
 
@@ -9,7 +9,6 @@ const EXTENSIONS: Record<string, string> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
 };
-const NAME = /^([0-9a-f]{40})\.(?:png|jpg|gif|webp)$/;
 
 export class ImageError extends Error {
   readonly status: 413 | 415 | 507;
@@ -21,7 +20,6 @@ export class ImageError extends Error {
 }
 
 export const imageName = (image: { id: string; type: string }) => `${image.id}.${EXTENSIONS[image.type]}`;
-export const imageId = (name: string) => NAME.exec(name)?.[1] ?? null;
 
 /** Stores an image and returns its name. Storing the same image again changes nothing. */
 export async function storeImage(env: Env, owner: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {

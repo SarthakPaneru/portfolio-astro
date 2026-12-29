@@ -1,26 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Note, type NoteSummary, type View } from './api.ts';
+import BlogPost from './BlogPost.tsx';
 import Editor, { type EditorHandle } from './Editor.tsx';
+import { newestFirst, toPost, type Post } from './posts.ts';
 import Sync from './Sync.tsx';
 
-const VIEWS: { view: View; label: string; empty: string }[] = [
+/** The blog lists what is public; the other views list notes. */
+type Tab = View | 'blog';
+
+const VIEWS: { view: Tab; label: string; empty: string }[] = [
   { view: 'active', label: 'Notes', empty: 'No notes yet. Create your first one.' },
   { view: 'archived', label: 'Archive', empty: 'Nothing is archived.' },
   { view: 'trash', label: 'Trash', empty: 'The trash is empty.' },
+  { view: 'blog', label: 'Blog', empty: 'There are no posts on the site yet.' },
 ];
 
 /** A preview without Markdown symbols or image links, which may be cut off at the end. */
 const plainText = (markdown: string) =>
-  markdown.replace(/!\[[^\]]*(\](\([^)]*\)?)?)?/g, ' ').replace(/[#*_`>|\-\s]+/g, ' ').trim();
+  markdown.replace(/!\[[^\]]*(\](\([^)]*\)?)?)?/g, ' ').replace(/[#*_`>|\-\s]+/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
 
 export default function App() {
   const [email, setEmail] = useState('');
-  const [view, setView] = useState<View>('active');
+  const [view, setView] = useState<Tab>('active');
   const [search, setSearch] = useState('');
   const [tag, setTag] = useState('');
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [tags, setTags] = useState<{ name: string; count: number }[]>([]);
   const [note, setNote] = useState<Note | null>(null);
+  const [posts, setPosts] = useState<Post[] | null>(null);
+  const [post, setPost] = useState<Post | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const editor = useRef<EditorHandle>(null);
   const latestList = useRef(0);
@@ -39,6 +47,7 @@ export default function App() {
     () =>
       attempt(async () => {
         const request = ++latestList.current;
+        if (view === 'blog') return;
         const [list, allTags] = await Promise.all([api.list(view, search, tag), api.tags()]);
         if (request !== latestList.current) return; // a newer search has started
         setNotes(list);
@@ -53,6 +62,7 @@ export default function App() {
   }, [refresh, search]);
 
   const show = useCallback((next: Note | null) => {
+    setPost(null);
     setNote(next);
     history.replaceState(null, '', next ? `#${next.id}` : '/');
   }, []);
@@ -74,12 +84,19 @@ export default function App() {
 
   const open = (id: string) => afterSaving(async () => show(await api.get(id)));
   const close = () => afterSaving(async () => show(null));
-  const changeView = (next: View) =>
+  const loadPosts = () =>
+    attempt(async () => {
+      setPosts(null);
+      setPosts((await api.blogPosts()).map(toPost).sort(newestFirst));
+    });
+
+  const changeView = (next: Tab) =>
     afterSaving(async () => {
       show(null);
       setNotes(null);
       setTag('');
       setView(next);
+      if (next === 'blog') void loadPosts();
     });
 
   const create = () =>
@@ -98,8 +115,9 @@ export default function App() {
       await refresh();
     });
 
-  const trash = ({ id, title }: Note) => {
-    if (!confirm(`Move “${title}” to the trash? It is deleted for good after 30 days.`)) return;
+  const trash = ({ id, title, blog }: Note) => {
+    const stillPublic = blog ? '\n\nIts blog post stays public. To remove that too, unpublish it first.' : '';
+    if (!confirm(`Move “${title}” to the trash? It is deleted for good after 30 days.${stillPublic}`)) return;
     void attempt(async () => {
       await api.trash(id);
       show(null);
@@ -129,10 +147,13 @@ export default function App() {
     [refresh],
   );
 
+  const matches = (p: Post) => `${p.title}\n${p.description}\n${p.body}`.toLowerCase().includes(search.trim().toLowerCase());
+  const shownPosts = posts?.filter(matches);
+  const listed = view === 'blog' ? shownPosts : notes;
   const empty = search || tag ? 'No notes match.' : VIEWS.find((v) => v.view === view)!.empty;
 
   return (
-    <div className={note ? 'app has-note' : 'app'}>
+    <div className={note || post ? 'app has-note' : 'app'}>
       <header>
         <span className="mark" aria-hidden="true">
           sp
@@ -151,7 +172,7 @@ export default function App() {
       {error && (
         <p className="notice error banner" role="alert">
           {error.message} {error.status === 401 && <a href="/login">Sign in</a>}{' '}
-          <button onClick={refresh}>Try again</button>
+          <button onClick={view === 'blog' ? loadPosts : refresh}>Try again</button>
         </p>
       )}
 
@@ -177,11 +198,30 @@ export default function App() {
           </div>
         )}
         <ul className="list">
-          {notes?.map((n) => (
+          {view === 'blog' &&
+            shownPosts?.map((p) => (
+              <li key={p.slug}>
+                <button
+                  aria-current={p.slug === post?.slug}
+                  onClick={() =>
+                    afterSaving(async () => {
+                      show(null);
+                      setPost(p);
+                    })
+                  }
+                >
+                  <strong>{p.title}</strong>
+                  <span className="excerpt">{p.description}</span>
+                  <time dateTime={p.date}>{p.draft ? 'Draft' : p.date}</time>
+                </button>
+              </li>
+            ))}
+          {view !== 'blog' && notes?.map((n) => (
             <li key={n.id}>
               <button aria-current={n.id === note?.id} onClick={() => open(n.id)}>
                 <strong>
                   {n.pinned && <span title="Pinned">★ </span>}
+                  {n.isPublic && <span title="Public on the blog">🌐 </span>}
                   {n.title}
                 </strong>
                 <span className="excerpt">{plainText(n.excerpt) || 'No text'}</span>
@@ -190,8 +230,8 @@ export default function App() {
             </li>
           ))}
         </ul>
-        {notes === null && !error && <p className="muted">Loading…</p>}
-        {notes?.length === 0 && <p className="muted">{empty}</p>}
+        {!listed && !error && <p className="muted">Loading…</p>}
+        {listed?.length === 0 && <p className="muted">{empty}</p>}
         <Sync notes={notes} flush={flush} onBeforeLoad={() => show(null)} onLoaded={refresh} />
       </aside>
 
@@ -207,8 +247,19 @@ export default function App() {
             onTrash={() => trash(note)}
             onRestore={() => restore(note.id)}
           />
+        ) : post ? (
+          <BlogPost
+            key={post.slug}
+            post={post}
+            onClose={() => setPost(null)}
+            onOpenNote={open}
+            onUnpublished={() => {
+              setPost(null);
+              void loadPosts();
+            }}
+          />
         ) : (
-          <p className="muted placeholder">Choose a note, or create one.</p>
+          <p className="muted placeholder">{view === 'blog' ? 'Choose a post to read.' : 'Choose a note, or create one.'}</p>
         )}
       </main>
     </div>

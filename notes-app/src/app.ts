@@ -1,8 +1,11 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { endSession, finishLogin, readSession, startLogin, type Fetcher, type LoginError, type Session } from './auth.ts';
+import { listPosts, publish, unpublish, uploadBlogImage } from './blog.ts';
+import type { BlogPost } from './blog-post.ts';
 import { SyncError } from './github.ts';
-import { ImageError, imageId, readImage, storeImage } from './images.ts';
+import { imageId } from './image-rules.ts';
+import { ImageError, readImage, storeImage } from './images.ts';
 import { isView, NoteStore, parseContent } from './notes.ts';
 import { appPage, loginPage } from './pages.ts';
 import { downloadImage, imagesToUpload, loadFromGitHub, planLoad, saveToGitHub, syncStatus, uploadImage } from './sync.ts';
@@ -174,6 +177,24 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
     return c.body(Uint8Array.fromBase64(image.data), 200, { 'content-type': image.type });
   });
 
+  app.get('/api/blog', async (c) => c.json(await listPosts(c.env, fetcher, c.get('session').subject)));
+  app.post('/api/blog/images/:id', async (c) => {
+    await uploadBlogImage(c.env, fetcher, c.get('session').subject, c.req.param('id'));
+    return c.body(null, 204);
+  });
+  app.put('/api/notes/:id/blog', async (c) => {
+    const note = await store(c).get(c.req.param('id'));
+    if (!note || note.deletedAt !== null) return c.json(missing, 404);
+    const input = parsePost(await readJson(c.req.raw));
+    if (!input) return c.json({ error: 'The post is not complete.' }, 400);
+    const { noteUpdatedAt, ...post } = input;
+    return c.json(await publish(c.env, fetcher, c.get('session').subject, note, post, noteUpdatedAt));
+  });
+  app.delete('/api/blog/:slug{[a-z0-9-]+}', async (c) => {
+    await unpublish(c.env, fetcher, c.get('session').subject, c.req.param('slug'));
+    return c.body(null, 204);
+  });
+
   app.get('/api/sync', async (c) => c.json(await syncStatus(c.env, c.get('session').subject)));
   app.get('/api/sync/save/images', async (c) => c.json(await imagesToUpload(c.env, fetcher, c.get('session').subject)));
   app.post('/api/sync/save/images/:id', async (c) => {
@@ -201,6 +222,15 @@ export function createApp(fetcher: Fetcher = (input, init) => fetch(input, init)
 
 const clientIp = (request: Request) => request.headers.get('cf-connecting-ip') ?? 'unknown';
 const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
+
+/** Takes only the known fields, because all of them become public. */
+function parsePost(input: unknown): (BlogPost & { noteUpdatedAt: number }) | null {
+  const { slug, title, description, tags, body, noteUpdatedAt } = (input ?? {}) as Record<string, unknown>;
+  const texts = [slug, title, description, body];
+  if (!texts.every((text) => typeof text === 'string') || typeof noteUpdatedAt !== 'number') return null;
+  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string')) return null;
+  return { slug, title, description, tags, body, noteUpdatedAt } as BlogPost & { noteUpdatedAt: number };
+}
 
 async function readJson(request: Request): Promise<unknown> {
   if (!request.headers.get('content-type')?.startsWith('application/json')) return null;

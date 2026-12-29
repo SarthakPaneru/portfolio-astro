@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runCleanup } from '../../src/cleanup.ts';
-import { MAX_IMAGE } from '../../src/image-limits.ts';
+import { MAX_IMAGE } from '../../src/image-rules.ts';
 import type { LoadPlan, Note } from '../../src/types.ts';
 import { FakeGitHub } from './fake-github.ts';
 import { Browser, resetDatabase, signedInBrowser } from './helpers.ts';
