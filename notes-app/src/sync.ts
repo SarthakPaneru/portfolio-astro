@@ -1,6 +1,7 @@
 import type { Fetcher } from './auth.ts';
-import { gitBlobSha, Repo, SyncError, type FileChange } from './github.ts';
-import { imageId, imageName, readImage, storeImage } from './images.ts';
+import { backupRepo, gitBlobSha, Repo, SyncError, type FileChange } from './github.ts';
+import { imageId } from './image-rules.ts';
+import { imageName, readImage, storeImage } from './images.ts';
 import { parseNote, serializeNote, type NoteFile } from './note-file.ts';
 import { toNote, type NoteRow } from './notes.ts';
 import type { LoadPlan, SyncStatus } from './types.ts';
@@ -28,30 +29,37 @@ const listImages = async (env: Env, owner: string) =>
   (await env.DB.prepare('SELECT id, type FROM images WHERE owner_subject = ?').bind(owner).all<{ id: string; type: string }>())
     .results;
 
+/** Notes in the trash, and images only they show, do not belong on GitHub. */
+const kept = (rows: NoteRow[]) => rows.filter((row) => row.deleted_at === null);
+const isShown = (rows: NoteRow[], imageId: string) => rows.some((row) => row.body.includes(imageId));
+
 // Images travel one per request, because the free plan limits the CPU time and subrequests of each one.
 
 /** Ids of the images that must be uploaded before `saveToGitHub`. */
 export async function imagesToUpload(env: Env, fetcher: Fetcher, owner: string): Promise<string[]> {
-  const repo = await Repo.open(env, fetcher);
-  return (await listImages(env, owner)).filter((image) => !repo.files.has(IMAGES + imageName(image))).map(({ id }) => id);
+  const repo = await Repo.open(backupRepo(env), fetcher);
+  const notes = kept(await readRows(env, owner));
+  return (await listImages(env, owner))
+    .filter((image) => !repo.files.has(IMAGES + imageName(image)) && isShown(notes, image.id))
+    .map(({ id }) => id);
 }
 
 export async function uploadImage(env: Env, fetcher: Fetcher, owner: string, id: string): Promise<void> {
   const image = await readImage(env, owner, id);
   if (!image) throw new SyncError('That image no longer exists. Try again.');
-  await (await Repo.connect(env, fetcher)).upload(image.data);
+  await (await Repo.connect(backupRepo(env), fetcher)).upload(image.data);
 }
 
 export async function downloadImage(env: Env, fetcher: Fetcher, owner: string, id: string): Promise<void> {
-  const bytes = await (await Repo.connect(env, fetcher)).readBytes(id);
+  const bytes = await (await Repo.connect(backupRepo(env), fetcher)).readBytes(id);
   if ((await gitBlobSha(bytes)) !== id) throw new SyncError('GitHub returned a damaged image. Try again.');
   await storeImage(env, owner, bytes);
 }
 
-/** Makes the repo match the app, in one commit. Includes archived and trashed notes. */
+/** Makes the repo match the app, in one commit. Includes archived notes. Deleted ones leave the repo at once. */
 export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, overwrite: boolean): Promise<void> {
   const now = Date.now();
-  const repo = await Repo.open(env, fetcher);
+  const repo = await Repo.open(backupRepo(env), fetcher);
   // 2 means "being saved". An edit made meanwhile sets it back to 1, so it still counts as unsaved afterwards.
   await env.DB.prepare('UPDATE notes SET unsynced = 2 WHERE owner_subject = ? AND unsynced = 1').bind(owner).run();
 
@@ -60,8 +68,9 @@ export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, ov
   if (rows.length === 0 && removed.size > 0) {
     throw new SyncError('The app has no notes but GitHub does. Load from GitHub first; nothing was changed.');
   }
+  const notes = kept(rows);
   const changes: FileChange[] = [];
-  for (const row of rows) {
+  for (const row of notes) {
     const path = pathOf(row.id);
     const content = serializeNote(toNote(row));
     if (repo.files.get(path) !== (await gitBlobSha(content))) changes.push({ path, content });
@@ -69,16 +78,15 @@ export async function saveToGitHub(env: Env, fetcher: Fetcher, owner: string, ov
   }
   for (const path of removed) changes.push({ path, sha: null });
 
-  const images = new Set<string>();
   for (const image of await listImages(env, owner)) {
     const path = IMAGES + imageName(image);
-    images.add(image.id);
-    if (!repo.files.has(path)) changes.push({ path, sha: image.id }); // already uploaded; the id is its SHA
+    // Already uploaded; the id is its SHA.
+    if (!repo.files.has(path) && isShown(notes, image.id)) changes.push({ path, sha: image.id });
   }
+  // Decided by the notes, not by the images in the app, so an interrupted load cannot delete one still in use.
   for (const path of repo.files.keys()) {
     const id = imageIdAt(path);
-    // Keep an image the app is missing but a note still shows, for example after an interrupted load.
-    if (id && !images.has(id) && !rows.some((row) => row.body.includes(id))) changes.push({ path, sha: null });
+    if (id && !isShown(notes, id)) changes.push({ path, sha: null });
   }
 
   let commit = repo.head;
@@ -114,20 +122,21 @@ export async function loadFromGitHub(env: Env, fetcher: Fetcher, owner: string, 
     // One statement per chunk, because the free plan limits the number of queries per request.
     ...chunk(incoming).map((json) =>
       env.DB.prepare(
-        `INSERT INTO notes (id, owner_subject, title, body, tags, pinned, created_at, updated_at, archived_at, deleted_at)
+        `INSERT INTO notes (id, owner_subject, title, body, tags, pinned, created_at, updated_at, archived_at, deleted_at, blog)
          SELECT value ->> '$.id', ?2, value ->> '$.title', value ->> '$.body', value -> '$.tags', value ->> '$.pinned',
-                value ->> '$.createdAt', value ->> '$.updatedAt', value ->> '$.archivedAt', value ->> '$.deletedAt'
+                value ->> '$.createdAt', value ->> '$.updatedAt', value ->> '$.archivedAt', value ->> '$.deletedAt',
+                nullif(value -> '$.blog', 'null')
            FROM json_each(?1) WHERE true
          ON CONFLICT (id) DO UPDATE SET
            title = excluded.title, body = excluded.body, tags = excluded.tags, pinned = excluded.pinned,
            created_at = excluded.created_at, updated_at = excluded.updated_at,
-           archived_at = excluded.archived_at, deleted_at = excluded.deleted_at,
+           archived_at = excluded.archived_at, deleted_at = excluded.deleted_at, blog = excluded.blog,
            version = notes.version + 1 -- so an editor still open on the old text gets a conflict
          WHERE notes.owner_subject = excluded.owner_subject`,
       ).bind(json, owner),
     ),
     env.DB.prepare(
-      'UPDATE notes SET unsynced = id NOT IN (SELECT value FROM json_each(?)) WHERE owner_subject = ?',
+      'UPDATE notes SET unsynced = deleted_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) WHERE owner_subject = ?',
     ).bind(JSON.stringify(ids), owner),
     env.DB.prepare(
       'INSERT INTO sync_state (id, last_commit) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET last_commit = ?1',
@@ -136,7 +145,7 @@ export async function loadFromGitHub(env: Env, fetcher: Fetcher, owner: string, 
 }
 
 async function compare(env: Env, fetcher: Fetcher, owner: string) {
-  const repo = await Repo.open(env, fetcher);
+  const repo = await Repo.open(backupRepo(env), fetcher);
   const local = new Map((await readRows(env, owner)).map((row) => [pathOf(row.id), row]));
   const files = [...repo.files].filter(([path]) => isNoteFile(path));
 

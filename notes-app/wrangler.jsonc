@@ -56,7 +56,10 @@
 		"APP_ORIGIN": "https://notes.sarthakpaneru.com.np",
 		// Kill switch: anything other than "true" makes every request return 503.
 		"NOTES_ENABLED": "true",
-		"BACKUP_BRANCH": "main"
+		"BACKUP_BRANCH": "main",
+		// The public site. Publishing a note commits here.
+		"BLOG_REPO": "SarthakPaneru/portfolio-astro",
+		"BLOG_BRANCH": "main"
 	},
 	// Names only. Set values with `wrangler secret put <NAME>`; local values live in .dev.vars.
 	"secrets": {
@@ -65,7 +68,8 @@
 			"GOOGLE_CLIENT_ID",
 			"GOOGLE_CLIENT_SECRET",
 			"GITHUB_BACKUP_REPO",
-			"GITHUB_BACKUP_TOKEN"
+			"GITHUB_BACKUP_TOKEN",
+			"GITHUB_BLOG_TOKEN"
 		]
 	},
 	// Invocation logs would record request URLs, including the OAuth callback's code.

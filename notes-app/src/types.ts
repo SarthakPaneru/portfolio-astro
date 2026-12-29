@@ -9,6 +9,7 @@ export type NoteSummary = {
   tags: string[];
   pinned: boolean;
   updatedAt: number;
+  isPublic: boolean;
 };
 export type Note = NoteContent & {
   id: string;
@@ -18,7 +19,20 @@ export type Note = NoteContent & {
   updatedAt: number;
   archivedAt: number | null;
   deletedAt: number | null;
+  blog: NoteBlog | null;
 };
+
+/** The public copy of a note. The post is out of date when the note's `updatedAt` is later than `noteUpdatedAt`. */
+export type NoteBlog = {
+  slug: string;
+  title: string;
+  description: string;
+  tags: string[];
+  publishedOn: string;
+  noteUpdatedAt: number;
+};
+/** A post as stored in the site's repo. `noteId` is the note it was published from, if any. */
+export type BlogFile = { slug: string; text: string; noteId: string | null; isMdx: boolean };
 
 /** `unsynced` counts notes with changes that are not on GitHub yet. */
 export type SyncStatus = { unsynced: number; lastSavedAt: number | null };

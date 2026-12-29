@@ -24,26 +24,43 @@ const HINTS: Record<number, string> = {
 };
 const FILES_PER_QUERY = 50;
 
-/** The backup repo at its latest commit. */
+export type RepoConfig = { name: string; branch: string; token: string; mustBePrivate: boolean };
+
+export const backupRepo = (env: Env): RepoConfig => ({
+  name: env.GITHUB_BACKUP_REPO,
+  branch: env.BACKUP_BRANCH,
+  token: env.GITHUB_BACKUP_TOKEN,
+  mustBePrivate: true,
+});
+/** The public site's repo. Everything written here becomes public. */
+export const blogRepo = (env: Env): RepoConfig => ({
+  name: env.BLOG_REPO,
+  branch: env.BLOG_BRANCH,
+  token: env.GITHUB_BLOG_TOKEN,
+  mustBePrivate: false,
+});
+
+/** A GitHub repo at its latest commit. */
 export class Repo {
-  private readonly env: Env;
+  private readonly config: RepoConfig;
   private readonly fetcher: Fetcher;
   private treeSha = '';
   head = '';
   /** Path to blob SHA, for every file in the repo. */
   files = new Map<string, string>();
 
-  private constructor(env: Env, fetcher: Fetcher) {
-    this.env = env;
+  private constructor(config: RepoConfig, fetcher: Fetcher) {
+    this.config = config;
     this.fetcher = fetcher;
   }
 
   /** Checks access and privacy only. Use `open` to see or change files. */
-  static async connect(env: Env, fetcher: Fetcher): Promise<Repo> {
-    if (!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_BACKUP_REPO) || !env.GITHUB_BACKUP_TOKEN) {
-      throw new SyncError('GitHub sync is not configured.');
+  static async connect(config: RepoConfig, fetcher: Fetcher): Promise<Repo> {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(config.name) || !config.token) {
+      throw new SyncError('GitHub access is not configured.');
     }
-    const repo = new Repo(env, fetcher);
+    const repo = new Repo(config, fetcher);
+    if (!config.mustBePrivate) return repo;
 
     // Checked every time, so making the repo public by mistake stops further uploads.
     const { private: isPrivate } = await repo.rest<{ private: boolean }>('GET', '');
@@ -51,9 +68,9 @@ export class Repo {
     return repo;
   }
 
-  static async open(env: Env, fetcher: Fetcher): Promise<Repo> {
-    const repo = await Repo.connect(env, fetcher);
-    const ref = await repo.rest<{ object: { sha: string } }>('GET', `/git/ref/heads/${env.BACKUP_BRANCH}`);
+  static async open(config: RepoConfig, fetcher: Fetcher): Promise<Repo> {
+    const repo = await Repo.connect(config, fetcher);
+    const ref = await repo.rest<{ object: { sha: string } }>('GET', `/git/ref/heads/${config.branch}`);
     repo.head = ref.object.sha;
     repo.treeSha = (await repo.rest<{ tree: { sha: string } }>('GET', `/git/commits/${repo.head}`)).tree.sha;
 
@@ -70,7 +87,7 @@ export class Repo {
     for (let start = 0; start < shas.length; start += FILES_PER_QUERY) {
       const batch = shas.slice(start, start + FILES_PER_QUERY);
       const fields = batch.map((sha, i) => `f${i}: object(oid: "${sha}") { ... on Blob { text isTruncated } }`);
-      const [owner, name] = this.env.GITHUB_BACKUP_REPO.split('/');
+      const [owner, name] = this.config.name.split('/');
       const { data } = await this.request<{ data?: { repository?: Record<string, Blob> } }>('POST', '/graphql', {
         query: `query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(' ')} } }`,
         variables: { owner, name },
@@ -102,12 +119,12 @@ export class Repo {
       tree: changes.map((change) => ({ mode: '100644', type: 'blob', ...change })),
     });
     const commit = await this.rest<{ sha: string }>('POST', '/git/commits', { message, tree: tree.sha, parents: [this.head] });
-    await this.rest('PATCH', `/git/refs/heads/${this.env.BACKUP_BRANCH}`, { sha: commit.sha, force: false });
+    await this.rest('PATCH', `/git/refs/heads/${this.config.branch}`, { sha: commit.sha, force: false });
     return commit.sha;
   }
 
   private rest<T>(method: string, path: string, body?: unknown): Promise<T> {
-    return this.request(method, `/repos/${this.env.GITHUB_BACKUP_REPO}${path}`, body);
+    return this.request(method, `/repos/${this.config.name}${path}`, body);
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -117,7 +134,7 @@ export class Repo {
         method,
         headers: {
           accept: 'application/vnd.github+json',
-          authorization: `Bearer ${this.env.GITHUB_BACKUP_TOKEN}`,
+          authorization: `Bearer ${this.config.token}`,
           'user-agent': 'sarthak-notes-sync',
           'x-github-api-version': '2022-11-28',
         },

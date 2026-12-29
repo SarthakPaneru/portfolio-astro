@@ -18,6 +18,8 @@ export default defineConfig({
                 GOOGLE_CLIENT_SECRET: 'client-secret',
                 GITHUB_BACKUP_REPO: 'owner/notes-backup',
                 GITHUB_BACKUP_TOKEN: 'github-token',
+                BLOG_REPO: 'owner/site',
+                GITHUB_BLOG_TOKEN: 'blog-token',
               },
             },
           })),

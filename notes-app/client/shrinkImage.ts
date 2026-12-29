@@ -1,4 +1,4 @@
-import { MAX_IMAGE } from '../src/image-limits.ts';
+import { MAX_IMAGE } from '../src/image-rules.ts';
 
 const SMALL = 300_000;
 const MAX_SIDE = 2000;

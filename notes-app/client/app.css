@@ -226,8 +226,12 @@ aside > .muted {
 
 aside nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 0.4rem;
+}
+
+aside nav button {
+  padding-inline: 0.2rem;
 }
 
 .tags {
@@ -365,6 +369,30 @@ main {
 
 .prose img {
   max-width: 100%;
+}
+
+/* Publishing */
+.publish {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.publish label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.publish h2 {
+  margin: 1rem 0 0;
+  font-size: 1.05rem;
+}
+
+.preview {
+  padding: 0 1.25rem;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
 }
 
 /* Rich text editor */

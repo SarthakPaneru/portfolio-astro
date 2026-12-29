@@ -4,7 +4,8 @@ Accepted by Sarthak, 2026-12-30. Replaces an earlier draft that backed up every 
 
 **Decision.** Two buttons, and nothing scheduled:
 
-- **Save to GitHub** makes the repo match the app, in one commit.
+- **Save to GitHub** makes the repo match the app, in one commit. Notes in the trash are left out, so deleting a note
+  removes its file at the next save.
 - **Load from GitHub** adds and replaces notes from the repo. It first lists what it will do and waits for a yes.
 
 Each note is one Markdown file. The app uses a fine-grained token limited to that repo, and checks that the repo is
@@ -28,4 +29,5 @@ GitHub, but losing the key would lose the backup.
   [7-day point-in-time recovery](https://developers.cloudflare.com/d1/platform/limits/) is the only cover for newer edits.
 - GitHub can technically read the notes. Do not store passwords or keys in them.
 - Git history keeps deleted notes. Removing one completely means rewriting that repo's history.
-- A note purged from the app comes back on loading, unless the app was saved to GitHub after the purge.
+- A deleted note comes back on loading if the app was not saved to GitHub after deleting it. The app warns first.
+- A note in the trash has no copy on GitHub's current branch, only in its history.

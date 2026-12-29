@@ -8,7 +8,7 @@ export const getStaticPaths = (async () => {
   const posts = await getPosts();
   return getTags(posts).map(({ tag }) => ({
     params: { tag: tagSlug(tag) },
-    props: { tag, posts: posts.filter((p) => p.data.tags.includes(tag)) },
+    props: { tag, posts: posts.filter((p) => p.data.tags.some((t) => tagSlug(t) === tagSlug(tag))) },
   }));
 }) satisfies GetStaticPaths;
 

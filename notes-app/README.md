@@ -53,6 +53,7 @@ npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put GITHUB_BACKUP_REPO     # SarthakPaneru/notes-backup
 npx wrangler secret put GITHUB_BACKUP_TOKEN
+npx wrangler secret put GITHUB_BLOG_TOKEN      # see "Publishing to the blog"
 
 npm run deploy
 ```
@@ -88,6 +89,22 @@ npm run migrate:remote
 npm run deploy
 ```
 
+## Publishing to the blog
+
+**Publish to blog** puts a copy of the open note on the public site. You see exactly what becomes public and confirm it.
+The site rebuilds in about a minute. The **Blog** tab lists every post on the site.
+
+Setup, once:
+
+1. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for `portfolio-astro` only,
+   with only the **Contents: Read and write** permission.
+2. Run `npx wrangler secret put GITHUB_BLOG_TOKEN`.
+
+Publishing commits to `main` of the site's repo, so run `git pull` before working on the site.
+
+If a post does not appear, open the repo's **Actions** tab on GitHub. If the build failed, unpublish the post and the
+site recovers.
+
 ## Images
 
 Use the **Image** button, paste a screenshot, or drop a file into the rich text editor. PNG, JPEG, GIF and WebP work, and
@@ -99,7 +116,7 @@ Nothing syncs by itself. The app shows how many notes have changes that are not 
 
 | Button | What it does | When it asks first |
 |---|---|---|
-| **Save to GitHub** | Makes the repo match the app, including images, in one commit | The repo has commits the app did not make |
+| **Save to GitHub** | Makes the repo match the app, including images, in one commit. Deleted notes are removed | The repo has commits the app did not make |
 | **Load from GitHub** | Adds and replaces notes and images from the repo; keeps notes that are only in the app | Always, unless there is nothing new |
 
 You can edit a note's file on github.com and then load it. Keep the header between the `---` lines, with text in double
@@ -138,5 +155,5 @@ npx wrangler d1 execute notes --remote --command "DELETE FROM notes; DELETE FROM
 | Google shows `redirect_uri_mismatch` | The redirect URI in the Google console is not exactly the one above |
 | "This Google account does not have access" for your own account | `OWNER_EMAIL` is wrong, or another account is already pinned |
 | "Cross-site request blocked" locally | Start with `npm run dev`; plain `wrangler dev` rewrites the `Origin` header |
-| Sync: "the token is invalid or expired" | Create a new token and run `npx wrangler secret put GITHUB_BACKUP_TOKEN` |
+| "The token is invalid or expired" | Create a new token, then run `npx wrangler secret put GITHUB_BACKUP_TOKEN` for sync, or `GITHUB_BLOG_TOKEN` for publishing |
 | Sync: "the repository is empty" | Add a README to `notes-backup` |

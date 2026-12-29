@@ -48,7 +48,7 @@ A failure at any step returns no note data.
 | Only your account, enforced on the server | Google `sub` pinned at first sign-in, checked on every request | Every API route tested signed out, with a fake cookie, and against another owner's note |
 | Secure sessions | `HttpOnly`, `Secure`, `SameSite=Lax`, `__Host-` cookie; ends after 24 hours idle or 7 days | Expiry, sign-out and sign-out-everywhere tests |
 | CSRF protection | Exact `Origin` check on every write | Requests from the public site, another site and `null` are rejected |
-| No public exposure | Separate app and database; `private, no-store`; `noindex`; nothing in the bundle | Header tests; the public build contains no notes |
+| No public exposure, except notes you publish | Separate app and database; `private, no-store`; `noindex`; nothing in the bundle | Header tests; the public build contains no notes |
 | Backed up to a private repo, by button only | `src/sync.ts` | `test/worker/sync.test.ts`, including a full restore, and that nothing contacts GitHub unless asked |
 
 ## Threats considered
@@ -60,6 +60,8 @@ A failure at any step returns no note data.
 | A harmful file uploaded as an image | Type judged by content; SVG refused; `nosniff` | A flaw in the browser's image decoder |
 | A compromised public site attacking notes | Separate origin; `Origin` check; `__Host-` cookies | None known |
 | Stolen database | Session tokens are hashed | Note text is not encrypted by the app, so Cloudflare account access means note access |
+| Publishing something by accident | One note at a time, exact preview, confirmation | Unpublished text stays in public git history |
+| Stolen blog token | Limited to the site's repo; cannot change workflows | Whoever holds it can change the public site |
 | Backup repo made public | Checked before each sync; syncing stops | Notes already in the repo would be exposed |
 | Stolen backup token | Limited to one repo; loading always asks first | Whoever holds it can read and change the backup |
 | Secrets in logs | Only error names are logged; request URLs are not | |

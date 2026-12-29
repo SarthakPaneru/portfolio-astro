@@ -11,11 +11,16 @@ export async function getPosts(): Promise<Post[]> {
 }
 
 export function getTags(posts: Post[]): { tag: string; count: number }[] {
-  const counts = new Map<string, number>();
+  // Grouped by URL, because two tags with the same URL, or a tag without one, would break the build.
+  const bySlug = new Map<string, { tag: string; count: number }>();
   for (const post of posts) {
-    for (const tag of post.data.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    for (const slug of new Set(post.data.tags.map(tagSlug))) {
+      if (!slug) continue;
+      const entry = bySlug.get(slug) ?? { tag: post.data.tags.find((t) => tagSlug(t) === slug)!, count: 0 };
+      bySlug.set(slug, { ...entry, count: entry.count + 1 });
+    }
   }
-  return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  return [...bySlug.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
 export function tagSlug(tag: string): string {

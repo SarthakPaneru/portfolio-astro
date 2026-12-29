@@ -1,6 +1,7 @@
-import type { LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View } from '../src/types.ts';
+import type { BlogPost } from '../src/blog-post.ts';
+import type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View } from '../src/types.ts';
 
-export type { LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View };
+export type { BlogFile, LoadPlan, Note, NoteContent, NoteSummary, SyncStatus, View };
 
 export class ApiError extends Error {
   /** 0 when the server could not be reached. */
@@ -46,6 +47,11 @@ export const api = {
   trash: (id: string) => call<void>('DELETE', `/notes/${id}`),
   restore: (id: string) => call<void>('POST', `/notes/${id}/restore`),
   uploadImage: (image: Blob) => call<{ name: string }>('POST', '/images', image),
+  blogPosts: () => call<BlogFile[]>('GET', '/blog'),
+  uploadBlogImage: (id: string) => call<void>('POST', `/blog/images/${id}`),
+  publish: (id: string, post: BlogPost, noteUpdatedAt: number) =>
+    call<Note>('PUT', `/notes/${id}/blog`, { ...post, noteUpdatedAt }),
+  unpublish: (slug: string) => call<void>('DELETE', `/blog/${slug}`),
   syncStatus: () => call<SyncStatus>('GET', '/sync'),
   imagesToSave: () => call<string[]>('GET', '/sync/save/images'),
   saveImage: (id: string) => call<void>('POST', `/sync/save/images/${id}`),

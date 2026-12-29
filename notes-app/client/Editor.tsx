@@ -1,14 +1,15 @@
 import { useImperativeHandle, useState, type Ref } from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { BLOG_URL } from '../src/blog-post.ts';
 import type { Note } from './api.ts';
+import NoteView from './NoteView.tsx';
+import Publish from './Publish.tsx';
 import RichText from './RichText.tsx';
 import { canEditAsRichText } from './richText.ts';
 import { useAutosave, type SaveState } from './useAutosave.ts';
 
 export type EditorHandle = { flush: () => Promise<boolean> };
 
-type Mode = 'read' | 'rich' | 'markdown';
+type Mode = 'read' | 'rich' | 'markdown' | 'publish';
 
 type Props = {
   ref: Ref<EditorHandle>;
@@ -44,7 +45,7 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           <button onClick={onRestore}>Restore</button>
         ) : (
           <>
-            {mode === 'read' ? (
+            {mode === 'read' || mode === 'publish' ? (
               <button onClick={editRichText}>Edit</button>
             ) : (
               <>
@@ -53,6 +54,9 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
                   {mode === 'rich' ? 'Markdown' : 'Rich text'}
                 </button>
               </>
+            )}
+            {mode !== 'publish' && (
+              <button onClick={async () => (await flush()) && setMode('publish')}>{note.blog ? 'Blog post' : 'Publish to blog'}</button>
             )}
             <button onClick={() => onFlags({ pinned: !note.pinned })}>{note.pinned ? 'Unpin' : 'Pin'}</button>
             <button onClick={() => onFlags({ archived: note.archivedAt === null })}>
@@ -97,13 +101,24 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
         </div>
       )}
 
+      {note.blog && mode !== 'publish' && (
+        <p className="notice">
+          Public at{' '}
+          <a href={`${BLOG_URL}${note.blog.slug}/`} target="_blank" rel="noopener">
+            /blog/{note.blog.slug}/
+          </a>
+          .{note.updatedAt > note.blog.noteUpdatedAt && ' The note has changed since. Those changes are still private.'}
+        </p>
+      )}
       {mode === 'markdown' && onlyMarkdown && (
         <p className="notice" role="status">
           This note uses something the rich text editor would change, such as HTML or footnotes, so it opens as Markdown.
         </p>
       )}
 
-      {mode !== 'read' ? (
+      {mode === 'publish' ? (
+        <Publish note={note} onChange={onSaved} onClose={() => setMode('read')} />
+      ) : mode !== 'read' ? (
         <>
           <input
             className="title"
@@ -130,16 +145,7 @@ export default function Editor({ ref, note, onSaved, onClose, onFlags, onTrash, 
           )}
         </>
       ) : (
-        <div className="prose">
-          <h1>{draft.title}</h1>
-          {/* Raw HTML in notes is shown as text, never rendered. */}
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            components={{ a: ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}
-          >
-            {draft.body}
-          </Markdown>
-        </div>
+        <NoteView title={draft.title} body={draft.body} />
       )}
     </article>
   );
