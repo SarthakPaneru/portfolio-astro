@@ -288,6 +288,8 @@ aside nav button {
 }
 
 .sync button {
+  display: grid;
+  justify-items: center;
   margin: 0;
   padding-inline: 0.4rem;
   font-size: 0.8rem;

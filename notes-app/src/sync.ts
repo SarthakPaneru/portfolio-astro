@@ -22,7 +22,11 @@ export async function syncStatus(env: Env, owner: string): Promise<SyncStatus> {
     env.DB.prepare('SELECT count(*) AS unsynced FROM notes WHERE owner_subject = ? AND unsynced > 0').bind(owner),
     env.DB.prepare('SELECT last_saved_at FROM sync_state WHERE id = 1'),
   ]);
-  return { unsynced: notes!.results[0]!.unsynced!, lastSavedAt: state!.results[0]?.last_saved_at ?? null };
+  return {
+    repo: env.GITHUB_BACKUP_REPO,
+    unsynced: notes!.results[0]!.unsynced!,
+    lastSavedAt: state!.results[0]?.last_saved_at ?? null,
+  };
 }
 
 const listImages = async (env: Env, owner: string) =>

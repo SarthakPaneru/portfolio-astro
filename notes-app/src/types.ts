@@ -34,8 +34,8 @@ export type NoteBlog = {
 /** A post as stored in the site's repo. `noteId` is the note it was published from, if any. */
 export type BlogFile = { slug: string; text: string; noteId: string | null; isMdx: boolean };
 
-/** `unsynced` counts notes with changes that are not on GitHub yet. */
-export type SyncStatus = { unsynced: number; lastSavedAt: number | null };
+/** `unsynced` counts notes with changes that are not on GitHub yet. `repo` is the backup repo, as owner/name. */
+export type SyncStatus = { repo: string; unsynced: number; lastSavedAt: number | null };
 /**
  * What "Save to GitHub" would do. `onlyOnGitHub` marks a note the app does not have at all, and `changedElsewhere`
  * means the repo has commits this app did not make.
