@@ -41,27 +41,30 @@ export default function Sync({ notes, flush, onBeforeLoad, onLoaded }: Props) {
     setProgress('');
   };
 
+  const app = `this app (${location.host})`;
+  const github = `GitHub (${status?.repo ?? 'backup repo'})`;
+
   const save = () =>
     run('save', async () => {
       const plan = await api.planSave();
       const nothingToDo = plan.added.length + plan.updated.length + plan.removed.length + plan.images.length === 0;
-      if (!nothingToDo && !confirm(describeSave(plan))) return null;
+      if (!nothingToDo && !confirm(describeSave(plan, app, github))) return null;
       await eachImage(plan.images, api.saveImage);
       await api.saveToGitHub(plan.commit);
-      return nothingToDo ? 'Nothing new to save.' : 'Saved to GitHub.';
+      return nothingToDo ? 'GitHub already has everything in this app.' : 'Copied from this app to GitHub.';
     });
 
   const load = () =>
     run('load', async () => {
       const plan = await api.planLoad();
       const nothingToDo = plan.added.length + plan.replaced.length + plan.images.length === 0;
-      if (!nothingToDo && !confirm(describeLoad(plan))) return null;
+      if (!nothingToDo && !confirm(describeLoad(plan, github, app))) return null;
       if (!(await flush())) throw new ApiError(0, 'The open note could not be saved, so nothing was loaded.');
       if (!nothingToDo) onBeforeLoad();
       await eachImage(plan.images, api.loadImage);
       await api.loadFromGitHub(plan.commit);
       await onLoaded();
-      return nothingToDo ? 'Nothing new on GitHub.' : 'Loaded from GitHub.';
+      return nothingToDo ? 'This app already has everything on GitHub.' : 'Copied from GitHub to this app.';
     });
 
   return (
@@ -70,13 +73,20 @@ export default function Sync({ notes, flush, onBeforeLoad, onLoaded }: Props) {
         <p className="muted">
           {status.unsynced > 0 ? `${count(status.unsynced)} not saved to GitHub.` : 'Everything here is on GitHub.'}
           {status.lastSavedAt !== null && ` Last saved ${new Date(status.lastSavedAt).toLocaleString()}.`}
+          <br />
+          GitHub repo:{' '}
+          <a href={`https://github.com/${status.repo}`} target="_blank" rel="noopener noreferrer">
+            {status.repo}
+          </a>
         </p>
       )}
       <button onClick={save} disabled={busy !== null}>
-        {busy === 'save' ? 'Saving…' : 'Save to GitHub'}
+        <strong>{busy === 'save' ? 'Saving…' : 'Save to GitHub'}</strong>
+        <span className="muted">This app → GitHub</span>
       </button>
       <button onClick={load} disabled={busy !== null}>
-        {busy === 'load' ? 'Loading…' : 'Load from GitHub'}
+        <strong>{busy === 'load' ? 'Loading…' : 'Load from GitHub'}</strong>
+        <span className="muted">GitHub → this app</span>
       </button>
       {progress && (
         <p className="muted" role="status">
@@ -99,11 +109,14 @@ const list = (titles: string[]) =>
 const addsImages = (images: string[]) => images.length > 0 && `Adds ${images.length === 1 ? '1 image' : `${images.length} images`}.`;
 const paragraphs = (parts: (string | false | 0)[]) => parts.filter(Boolean).join('\n\n');
 
-function describeSave({ added, updated, removed, images, changedElsewhere }: SavePlan): string {
+const direction = (from: string, to: string) => `FROM:  ${from}\nTO:  ${to}`;
+
+function describeSave({ added, updated, removed, images, changedElsewhere }: SavePlan, from: string, to: string): string {
   const deleted = removed.filter((note) => !note.onlyOnGitHub).map((note) => note.title);
   const unknown = removed.filter((note) => note.onlyOnGitHub).map((note) => note.title);
   return paragraphs([
     'Save to GitHub?',
+    direction(from, to),
     added.length && `Adds ${count(added.length)}:${list(added)}`,
     updated.length && `Updates ${count(updated.length)}:${list(updated)}`,
     deleted.length && `Removes ${count(deleted.length)} you deleted here:${list(deleted)}`,
@@ -115,11 +128,12 @@ function describeSave({ added, updated, removed, images, changedElsewhere }: Sav
   ]);
 }
 
-function describeLoad({ added, replaced, images }: LoadPlan): string {
+function describeLoad({ added, replaced, images }: LoadPlan, from: string, to: string): string {
   const lost = replaced.filter((note) => note.unsynced).map((note) => note.title);
   const safe = replaced.filter((note) => !note.unsynced).map((note) => note.title);
   return paragraphs([
     'Load from GitHub?',
+    direction(from, to),
     added.length && `Adds ${count(added.length)}:${list(added)}`,
     safe.length && `Updates ${count(safe.length)}:${list(safe)}`,
     lost.length && `WARNING: replaces ${count(lost.length)} with changes that are not on GitHub. Those changes will be lost:${list(lost)}`,

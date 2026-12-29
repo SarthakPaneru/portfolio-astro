@@ -37,10 +37,10 @@ describe('saving to GitHub', () => {
     const { github, browser } = await setup();
     const first = await create(browser, { title: 'First', body: 'one' });
     const second = await create(browser, { title: 'Second' });
-    expect(await browser.json('/api/sync')).toEqual({ unsynced: 2, lastSavedAt: null });
+    expect(await browser.json('/api/sync')).toEqual({ repo: 'owner/notes-backup', unsynced: 2, lastSavedAt: null });
     expect((await save(browser)).status).toBe(204);
     expect([...github.files.keys()].sort()).toEqual(['README.md', file(first), file(second)].sort());
-    expect(await browser.json('/api/sync')).toEqual({ unsynced: 0, lastSavedAt: expect.any(Number) });
+    expect(await browser.json('/api/sync')).toMatchObject({ unsynced: 0, lastSavedAt: expect.any(Number) });
 
     await save(browser);
     expect(github.commits).toBe(2);
